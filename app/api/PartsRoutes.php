@@ -39,6 +39,11 @@ final class PartsRoutes
                 Response::ok(self::queryPartDetail($db, $uid, $dataUid, intval($_GET['part_id'] ?? 0)));
                 break;
 
+            case 'lcsc_lookup':
+                $code = trim((string)($_GET['code'] ?? ($_POST['code'] ?? '')));
+                Response::ok(\Modules\Inventory\Service\LcscLookupService::lookup($db, $code));
+                break;
+
             case 'alt_lookup':
                 self::handleAltLookup($db, $uid, $dataUid);
                 break;
