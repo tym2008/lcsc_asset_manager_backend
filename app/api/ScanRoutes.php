@@ -37,8 +37,8 @@ final class ScanRoutes
             'recent_scans' => $svc->getRecentScans($uid),
             'platforms'    => $svc->getPlatforms(),
             'qr_aliases'   => $dict->allPlatformFormats(),
-            'enforce_unit_price' => \isEnforceUnitPrice(),
-            'can_view_cost'      => \can_view_cost(),
+            'enforce_unit_price' => false,
+            'can_view_cost'      => false,
         ]);
     }
 }

@@ -89,13 +89,12 @@ gen_secret() {
 
 EXISTING_PORT="$(read_env_val LCSC_PORT .env)"
 EXISTING_USER="$(read_env_val LCSC_ADMIN_USER .env)"
-EXISTING_EDITION="$(read_env_val LCSC_EDITION .env)"
 EXISTING_JWT="$(read_env_val LCSC_JWT_SECRET .env)"
 EXISTING_CORS="$(read_env_val CORS_ALLOW_ORIGINS .env)"
 
 DEFAULT_PORT="${EXISTING_PORT:-8080}"
 DEFAULT_USER="${EXISTING_USER:-admin}"
-EDITION="${EXISTING_EDITION:-personal}"
+EDITION="personal"
 
 echo "=================================================="
 echo "  LCSC 个人库存后端 (SQLite 单容器) — 构建与启动"

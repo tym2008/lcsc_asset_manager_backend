@@ -1272,10 +1272,9 @@ function hasPermission(string $perm): bool {
 }
 
 /** 获取系统版本：personal=个人版, studio=团队版 */
+/** 获取系统版本：个人版轻量架构 */
 function getEdition(): string {
-    $ed = getSetting('edition', '');
-    if ($ed !== 'personal' && $ed !== 'studio') $ed = 'studio'; // 默认团队版
-    return $ed;
+    return 'personal';
 }
 
 /** 功能门控：检查当前版本是否启用某功能 */
@@ -1341,20 +1340,19 @@ function hasFeature(string $feature): bool {
     return false;
 }
 
-/** 是否启用成本/价格查看（委托给功能开关） */
+/** 个人精简版不启用物料单价/成本核算 */
 function can_view_cost(): bool {
-    return hasFeature('feature_cost_view');
+    return false;
 }
 
 /** 功能开关的「默认值」唯一来源（未设定时取此处的值） */
 function featureDefaults(): array
 {
     return [
-        'feature_cost_view'      => '1',
-        // 团队版默认开启；个人版默认关闭（设置页可随时开启）
-        'feature_asset_stats'    => getEdition() === 'studio' ? '1' : '0',
+        'feature_cost_view'      => '0',
+        'feature_asset_stats'    => '0',
         'feature_bom_version'    => '0',
-        'feature_log_view'       => '1',
+        'feature_log_view'       => '0',
         'enable_location_manage' => '0',
     ];
 }
@@ -1364,10 +1362,9 @@ function isEditionLocked(): bool {
     return getSetting('edition', '') !== '';
 }
 
-/** 团队版入库强制要求单价>0（BOM出库/撤销/不良品/盘点调整豁免） */
+/** 管理员认证后允许直接出入库，不强制校验单价 */
 function isEnforceUnitPrice(): bool {
-
-    return hasFeature('price_enforce');
+    return false;
 }
 
 /** 是否个人版单账户模式 */

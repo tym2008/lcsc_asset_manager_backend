@@ -39,12 +39,9 @@ final class DashboardRoutes
         }
 
         $modules = [
-            ['key' => 'parts',       'title' => '物料管理', 'desc' => '元器件档案与库存台账', 'icon' => 'box',      'tone' => 'blue',   'route' => '/parts'],
-            ['key' => 'import',      'title' => '导入中心', 'desc' => '对账单批量入库',       'icon' => 'import',   'tone' => 'green',  'route' => '/import',      'perm' => 'can_import'],
-            ['key' => 'bom',         'title' => 'BOM 项目', 'desc' => '项目物料清单与核算',   'icon' => 'layers',   'tone' => 'purple', 'route' => '/bom',         'feature' => 'bom_basic', 'perm' => 'can_export'],
-            ['key' => 'stock',       'title' => '流水中心', 'desc' => '出入库记录与对账',     'icon' => 'list',     'tone' => 'orange', 'route' => '/stock'],
-            ['key' => 'data_health', 'title' => '数据质量', 'desc' => '完整性与一致性体检',   'icon' => 'activity', 'tone' => 'cyan',   'route' => '/data-health'],
-            ['key' => 'assets',      'title' => '资产总览', 'desc' => '库存价值分析',         'icon' => 'pie',      'tone' => 'pink',   'route' => '/assets',      'feature' => 'feature_asset_stats', 'needCost' => true],
+            ['key' => 'parts', 'title' => '当前库存',   'desc' => '查看、检索与调整现有库存',       'icon' => 'box',    'tone' => 'blue',   'route' => '/parts'],
+            ['key' => 'scan',  'title' => '出入库管理', 'desc' => '扫码弹窗改数量 / 手动填写入库', 'icon' => 'scan',   'tone' => 'green',  'route' => '/scan'],
+            ['key' => 'bom',   'title' => 'BOM 匹配',   'desc' => 'BOM 清单导入、匹配与出库',     'icon' => 'layers', 'tone' => 'purple', 'route' => '/bom',  'feature' => 'bom_basic'],
         ];
         $modules = array_values(array_filter($modules, static function (array $m) use ($canViewCost): bool {
             if (!empty($m['feature']) && !\hasFeature($m['feature'])) return false;

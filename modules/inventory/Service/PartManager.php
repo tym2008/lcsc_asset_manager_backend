@@ -888,15 +888,16 @@ final class PartManager
             'package'      => trim((string)($p['package'] ?? '')),
         ]);
 
-        // 平台类型联动校验
+        // 平台类型联动校验（允许仅填型号手动入库；若留空料号则自动生成内部编号）
         $currentPlatType = $this->getPlatType($platId);
         if ($currentPlatType === 'standard') {
             $purchaseUrl = '';
             $linkedPartId = null;
-            if ($ppn === '') throw new PartException('标准商城平台必须填写商品编号', 2);
-        } else {
-            if ($purchaseUrl === '') throw new PartException('散货渠道平台必须填写采购链接', 2);
-            if (!preg_match('#^https?://#i', $purchaseUrl)) throw new PartException('采购链接必须以 http:// 或 https:// 开头', 2);
+        } elseif ($purchaseUrl !== '' && !preg_match('#^https?://#i', $purchaseUrl)) {
+            throw new PartException('采购链接必须以 http:// 或 https:// 开头', 2);
+        }
+        if ($ppn === '' && trim((string)($p['model'] ?? '')) === '') {
+            throw new PartException('请至少填写物料型号或平台料号', 2);
         }
 
         // 验证 linked_part_id
@@ -1013,10 +1014,8 @@ final class PartManager
         if ($currentPlatType === 'standard') {
             $purchaseUrl = '';
             $linkedPartId = null;
-            if ($editPpn === '') throw new PartException('标准商城平台必须填写商品编号', 2);
-        } else {
-            if ($purchaseUrl === '') throw new PartException('散货渠道平台必须填写采购链接', 2);
-            if (!preg_match('#^https?://#i', $purchaseUrl)) throw new PartException('采购链接必须以 http:// 或 https:// 开头', 2);
+        } elseif ($purchaseUrl !== '' && !preg_match('#^https?://#i', $purchaseUrl)) {
+            throw new PartException('采购链接必须以 http:// 或 https:// 开头', 2);
         }
 
         // 验证 linked_part_id

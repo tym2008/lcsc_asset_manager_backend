@@ -32,7 +32,7 @@ final class StockManager
     /** 手动出入库操作 */
     public function stockChange(array $p): array
     {
-        $id       = intval($p['id'] ?? 0);
+        $id       = intval($p['id'] ?? $p['part_id'] ?? 0);
         $type     = (string)($p['change_type'] ?? '');
         $qty      = intval($p['qty'] ?? 0);
         $rem      = trim((string)($p['remark'] ?? ''));
@@ -167,14 +167,6 @@ final class StockManager
         // 自动携带最近采购价（仅团队版，前端未传单价时回填）；「不计成本」时跳过回填
         if (can_view_cost() && $unitCost <= 0 && !$skipCost && (float)($part['last_purchase_price'] ?? 0) > 0) {
             $unitCost = round((float)$part['last_purchase_price'], 4);
-        }
-
-        $dupCheck = $this->db->prepare(
-            "SELECT id FROM scan_log WHERE user_id=? AND part_id=? AND scan_type='in' AND created_at > DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1"
-        );
-        $dupCheck->execute([$this->uid, $part['id']]);
-        if ($dupCheck->fetch()) {
-            throw new StockException('5秒内请勿重复扫码，请稍后再试', 2);
         }
 
         $before = (int)$part['stock'];
@@ -423,15 +415,6 @@ final class StockManager
             if ($barcode === '') throw new StockException('条码不能为空', 2);
             $part = $this->findPartByBarcode($barcode, $platId);
             if (!$part) throw new StockException('未找到该元件: ' . $barcode, 2);
-        }
-
-        // 服务端防重复：同一用户同一元件5秒内不可重复扫码出库（适用内部二维码）
-        $dupCheck = $this->db->prepare(
-            "SELECT id FROM scan_log WHERE user_id=? AND part_id=? AND scan_type='out' AND created_at > DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1"
-        );
-        $dupCheck->execute([$this->uid, $part['id']]);
-        if ($dupCheck->fetch()) {
-            throw new StockException('5秒内请勿重复扫码，请稍后再试', 2);
         }
 
         $remark = $orderNo !== '' ? '扫码出库 订单:' . $orderNo : '扫码出库';
