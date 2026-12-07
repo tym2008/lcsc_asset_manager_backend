@@ -1,0 +1,17 @@
+.git
+.env
+vendor
+node_modules
+config.db.php
+.installed
+.secret_key
+.jwt_secret
+.install_migrate_from
+backups/*
+!backups/.gitkeep
+uploads/*
+!uploads/.htaccess
+updates/*
+!updates/.htaccess
+*.zip
+*.md

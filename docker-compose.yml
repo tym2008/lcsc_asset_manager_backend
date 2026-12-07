@@ -1,0 +1,41 @@
+name: lcsc-backend
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PHP_IMAGE: "${PHP_IMAGE:-php:8.3-fpm-alpine}"
+        COMPOSER_IMAGE: "${COMPOSER_IMAGE:-composer:2}"
+        APK_MIRROR: "${APK_MIRROR:-}"
+        COMPOSER_MIRROR: "${COMPOSER_MIRROR:-}"
+    image: lcsc-backend:local
+    working_dir: /var/www/html
+    environment:
+      LCSC_AUTOINSTALL: "${LCSC_AUTOINSTALL:-1}"
+      LCSC_DB_PATH: "${LCSC_DB_PATH:-/var/www/html/data/lcsc.sqlite}"
+      LCSC_EDITION: "${LCSC_EDITION:-personal}"
+      LCSC_ADMIN_USER: "${LCSC_ADMIN_USER:-admin}"
+      LCSC_ADMIN_PASS_HASH: "${LCSC_ADMIN_PASS_HASH:-}"
+      LCSC_ADMIN_PASS: "${LCSC_ADMIN_PASS:-}"
+      LCSC_JWT_SECRET: "${LCSC_JWT_SECRET:-}"
+      CORS_ALLOW_ORIGINS: "${CORS_ALLOW_ORIGINS:-*}"
+      LCSC_TZ: "${LCSC_TZ:-Asia/Shanghai}"
+      TZ: "${LCSC_TZ:-Asia/Shanghai}"
+    ports:
+      - "${LCSC_BIND_IP:-0.0.0.0}:${LCSC_PORT:-8080}:80"
+    volumes:
+      - lcsc_data:/var/www/html
+      - lcsc_sessions:/var/lib/php/sessions
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api.php?action=auth.ping >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  lcsc_data:
+  lcsc_sessions:
