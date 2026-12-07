@@ -7,6 +7,7 @@ use App\Core\Response;
 use Modules\Inventory\Service\PartService;
 
 require_once __DIR__ . '/../../modules/inventory/Service/PartManager.php';
+require_once __DIR__ . '/../../modules/inventory/Service/LcscLookupService.php';
 
 /** Part 模块 API 路由 */
 final class PartsRoutes
