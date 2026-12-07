@@ -135,7 +135,7 @@ final class StockManager
     {
 
         $p          = $this->withQrFields($p);
-        $barcode    = $this->safeStr($p['barcode'] ?? '');
+        $barcode    = $this->safeStr($p['barcode'] ?? $p['part_no'] ?? '');
         $internalId = $this->safeInt($p['internal_id'] ?? 0);
         $platCode   = $this->safeStr($p['platform_code'] ?? '');
 
@@ -262,7 +262,7 @@ final class StockManager
     public function scanResolve(array $p): array
     {
         $p          = $this->withQrFields($p);
-        $barcode    = $this->safeStr($p['barcode'] ?? '');
+        $barcode    = $this->safeStr($p['barcode'] ?? $p['part_no'] ?? '');
         $model      = $this->safeStr($p['model'] ?? '');
         $internalId = $this->safeInt($p['internal_id'] ?? 0);
         $platCode   = $this->safeStr($p['platform_code'] ?? '');
@@ -398,7 +398,8 @@ final class StockManager
     /** 扫码出库 */
     public function scanOut(array $p): array
     {
-        $barcode    = $this->safeStr($p['barcode'] ?? '');
+        $p          = $this->withQrFields($p);
+        $barcode    = $this->safeStr($p['barcode'] ?? $p['part_no'] ?? '');
         $internalId = $this->safeInt($p['internal_id'] ?? 0);
         $platCode   = $this->safeStr($p['platform_code'] ?? '');
 
