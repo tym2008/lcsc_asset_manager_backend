@@ -548,7 +548,6 @@ final class PartsRoutes
             // JSON 参数字段模糊匹配
             $where[] = "p.parameters_text LIKE ?";
             $params[] = "%{$paramKey}%{$paramVal}%";
-            $params[] = "%{$paramKey}%{$paramVal}%";
         }
 
         $whereSql = implode(' AND ', $where);

@@ -277,8 +277,11 @@ final class BackupRoutes
     /** POST backup.restore — 数据库恢复（filename） */
     private static function handleRestoreDatabase(\PDO $db, int $uid): void
     {
-        $filename = trim((string)($_POST['filename'] ?? ''));
-        if ($filename === '' || str_contains($filename, '..')) Response::error('文件名无效');
+        $raw      = trim((string)($_POST['filename'] ?? ''));
+        $filename = basename($raw);
+        if ($filename === '' || $filename !== $raw || str_contains($filename, '..') || !str_ends_with(strtolower($filename), '.sql')) {
+            Response::error('文件名无效');
+        }
         $filepath = self::backupDir() . '/' . $filename;
         if (!is_file($filepath)) Response::error('备份文件不存在');
 
@@ -406,8 +409,8 @@ final class BackupRoutes
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 300,
             CURLOPT_CONNECTTIMEOUT => 20,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 3,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_HTTPHEADER     => ['Expect:', 'Content-Type: application/octet-stream'],

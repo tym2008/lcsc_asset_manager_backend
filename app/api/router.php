@@ -145,20 +145,43 @@ if (!isset($routes[$module])) {
     exit;
 }
 
+/** API Key scope 校验（细分到 module.method，防 read_part 权限误放行写/删操作） */
+function resolveRequiredApiKeyScope(string $module, string $method): ?string
+{
+    $readOnlyByModule = [
+        'parts'  => ['bootstrap', 'list', 'stats', 'detail', 'lcsc_lookup', 'alt_lookup', 'cost_summary', 'edit_detail', 'search_paged', 'alt_search', 'location_options', 'advanced_search', 'duplicate_groups'],
+        'asset'  => ['logs', 'stats', 'charts', 'filter_options', 'value', 'category_dist', 'top_high', 'stale', 'warnings', 'thumb'],
+        'bom'    => ['overview', 'export_items_csv', 'projects', 'shortage', 'items', 'cost_summary', 'list_versions', 'shortage_csv', 'diff_versions', 'project_detail', 'version_detail'],
+        'health' => ['summary', 'detail'],
+        'stock'  => ['export_checklist', 'stale_export', 'order_detail', 'review_list', 'session_list', 'session_detail', 'order_columns'],
+    ];
+    if (isset($readOnlyByModule[$module])) {
+        $isRead = in_array($method, $readOnlyByModule[$module], true);
+        return match ($module) {
+            'stock' => $isRead ? 'read_stock' : 'write_stock',
+            default => $isRead ? 'read_part' : 'write_part',
+        };
+    }
+    return API_KEY_SCOPE_MAP[$module] ?? null;
+}
+
 /** API Key scope 校验（未携带 API Key 时为 null，直接放行） */
-function assertApiKeyScope(string $module, ?array $apiKeyInfo): void
+function assertApiKeyScope(string $module, string $method, ?array $apiKeyInfo): void
 {
     if (empty($apiKeyInfo)) return;
+    $requiredScope = resolveRequiredApiKeyScope($module, $method);
+    if ($requiredScope === null) return;
+
     $scope = json_decode($apiKeyInfo['scope'] ?? '[]', true);
-    if (!is_array($scope)) $scope = explode(',', $apiKeyInfo['scope'] ?? '');
-    if (isset(API_KEY_SCOPE_MAP[$module]) && !in_array(API_KEY_SCOPE_MAP[$module], $scope, true)) {
+    if (!is_array($scope)) $scope = array_map('trim', explode(',', (string)($apiKeyInfo['scope'] ?? '')));
+    if (!in_array($requiredScope, $scope, true)) {
         http_response_code(403);
-        jsonError('API Key缺少权限: ' . API_KEY_SCOPE_MAP[$module], 403);
+        jsonError('API Key缺少权限: ' . $requiredScope, 403);
         exit;
     }
 }
 
-assertApiKeyScope($module, $apiKeyInfo);
+assertApiKeyScope($module, $method, $apiKeyInfo);
 
 // ── 封印态拦截（P1 独立迁移页）：待迁移时，非 migration.* / auth.* 接口一律 403 ──
 if (!in_array($module, ['migration', 'auth'], true) && \App\Core\Migration\MigrationGate::pending(\getDB())) {

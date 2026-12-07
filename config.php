@@ -164,7 +164,7 @@ function startSession(): void {
             $timeout = $rememberLifetime;   // 同步延长超时
         }
 
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? 0) == 443);
+        $isHttps = isHttpsRequest();
         session_set_cookie_params([
             'lifetime' => $rememberLifetime,
             'path'     => '/',
@@ -767,8 +767,15 @@ function verifyCsrfSafe(): void {
 }
 
 // ── 安全头（在每个页面输出前调用）─────────────────────
+function isHttpsRequest(): bool {
+    if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? 0) == 443)) {
+        return true;
+    }
+    return strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))) === 'https';
+}
+
 function sendSecurityHeaders(): void {
-    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? 0) == 443);
+    $isHttps = isHttpsRequest();
     // 防止点击劫持
     header('X-Frame-Options: SAMEORIGIN');
     // 防止 MIME 类型嗅探
@@ -865,30 +872,48 @@ function formatPpn(string $ppn): string {
     return h($ppn);
 }
 
-/** 获取客户端真实IP（仅信任可信反向代理头） */
+/** 判断 IP 是否属于可信本机/内网反代节点 */
+function isTrustedProxyIp(string $ip): bool {
+    if ($ip === '127.0.0.1' || $ip === '::1') {
+        return true;
+    }
+    $long = ip2long($ip);
+    if ($long === false) {
+        return false;
+    }
+    // 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16（与容器 Nginx realip 网段保持一致）
+    return ($long & 0xFF000000) === 0x0A000000
+        || ($long & 0xFFF00000) === 0xAC100000
+        || ($long & 0xFFFF0000) === 0xC0A80000;
+}
+
+/** 获取客户端真实IP（仅信任可信反向代理头，并防 XFF 最左端伪造） */
 function getClientIP(): string {
-    $remote = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
-    // 仅当请求来自可信代理时才信任代理头
-    $trustedProxies = ['127.0.0.1', '::1'];
-    if (!in_array($remote, $trustedProxies, true)) {
+    $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    if (!isTrustedProxyIp($remote)) {
         return $remote;
     }
-    // 按优先级检查代理头
-    $headers = [
-        'HTTP_X_FORWARDED_FOR',
-        'HTTP_X_REAL_IP',
-        'HTTP_CLIENT_IP',
-        'HTTP_CF_CONNECTING_IP', // Cloudflare
-    ];
-    foreach ($headers as $h) {
-        if (!empty($_SERVER[$h])) {
-            // X-Forwarded-For 可能包含多个IP（逗号分隔），取第一个
-            $ips = explode(',', $_SERVER[$h]);
-            $ip = trim($ips[0]);
-            if (filter_var($ip, FILTER_VALIDATE_IP)) {
+
+    // 优先使用反代节点强制覆写的 X-Real-IP
+    $realIp = trim((string)($_SERVER['HTTP_X_REAL_IP'] ?? ''));
+    if ($realIp !== '' && filter_var($realIp, FILTER_VALIDATE_IP) && !isTrustedProxyIp($realIp)) {
+        return $realIp;
+    }
+
+    // X-Forwarded-For 从右向左跳过可信代理，取首个不可信的客户端直连 IP（防止客户端自带伪造头居左欺骗）
+    $xff = trim((string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+    if ($xff !== '') {
+        $ips = array_reverse(explode(',', $xff));
+        foreach ($ips as $cand) {
+            $ip = trim($cand);
+            if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP) && !isTrustedProxyIp($ip)) {
                 return $ip;
             }
         }
+    }
+
+    if ($realIp !== '' && filter_var($realIp, FILTER_VALIDATE_IP)) {
+        return $realIp;
     }
     return $remote;
 }

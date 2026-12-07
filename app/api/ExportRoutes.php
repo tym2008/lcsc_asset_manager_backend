@@ -81,17 +81,17 @@ final class ExportRoutes
             foreach ($rows as $row) {
                 $typeLabel = \AssetManager::TYPE_LABELS[$row['change_type']][0] ?? $row['change_type'];
                 fputcsv($fp, [
-                    $row['platform_part_no'] ?? '',
-                    $row['model'] ?? '',
-                    $row['cat_names'] ?? '',
-                    $row['pname'] ?? '',
-                    $typeLabel,
+                    \csvSafe($row['platform_part_no'] ?? ''),
+                    \csvSafe($row['model'] ?? ''),
+                    \csvSafe($row['cat_names'] ?? ''),
+                    \csvSafe($row['pname'] ?? ''),
+                    \csvSafe($typeLabel),
                     $row['qty_change'],
                     $row['unit_cost'] ?? 0,
                     $row['subtotal'] ?? 0,
                     (int)($row['is_sample'] ?? 0) === 1 ? '是' : '否',
                     $row['create_time'],
-                    $row['remark'] ?? '',
+                    \csvSafe($row['remark'] ?? ''),
                 ]);
             }
             fclose($fp);
@@ -118,13 +118,13 @@ final class ExportRoutes
                 $chg = (int)$row['qty_change'];
                 fputcsv($fp, [
                     $row['create_time'],
-                    $row['platform_part_no'] ?? '',
-                    $row['model'] ?? '',
-                    $typeLabel,
+                    \csvSafe($row['platform_part_no'] ?? ''),
+                    \csvSafe($row['model'] ?? ''),
+                    \csvSafe($typeLabel),
                     ($chg >= 0 ? '+' : '') . $chg,
-                    $row['operator'] ?? '',
-                    $row['ip'] ?? '',
-                    $row['remark'] ?? '',
+                    \csvSafe($row['operator'] ?? ''),
+                    \csvSafe($row['ip'] ?? ''),
+                    \csvSafe($row['remark'] ?? ''),
                 ]);
             }
             fclose($fp);
@@ -148,12 +148,12 @@ final class ExportRoutes
             foreach ($rows as $row) {
                 fputcsv($fp, [
                     (string)$row['created_at'],
-                    $row['username'] !== '' ? (string)$row['username'] : 'user_id:' . $row['user_id'],
-                    (string)($row['action_label'] ?? $row['action']),
-                    (string)($row['target_type_label'] ?? $row['target_type']),
+                    \csvSafe($row['username'] !== '' ? (string)$row['username'] : 'user_id:' . $row['user_id']),
+                    \csvSafe((string)($row['action_label'] ?? $row['action'])),
+                    \csvSafe((string)($row['target_type_label'] ?? $row['target_type'])),
                     (int)$row['target_id'],
-                    (string)($row['detail'] ?? ''),
-                    (string)($row['ip'] ?? ''),
+                    \csvSafe((string)($row['detail'] ?? '')),
+                    \csvSafe((string)($row['ip'] ?? '')),
                 ]);
             }
             fclose($fp);

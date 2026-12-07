@@ -27,9 +27,9 @@ final class Cors
                         $matched = $requestOrigin;
                         break;
                     }
-                    // 支持通配符（例如 https://*.pages.dev, https://*.workers.dev）
+                    // 支持通配符（例如 https://*.pages.dev, 限制不可跨 / 或 ? 匹配）
                     if (str_contains($pattern, '*')) {
-                        $regex = '#^' . str_replace('\*', '.*', preg_quote($pattern, '#')) . '$#i';
+                        $regex = '#^' . str_replace('\*', '[^/?#\s]+', preg_quote($pattern, '#')) . '$#i';
                         if (preg_match($regex, $requestOrigin) === 1) {
                             $matched = $requestOrigin;
                             break;
@@ -37,18 +37,17 @@ final class Cors
                     }
                 }
             }
-            $allowOrigin = $matched !== '' ? $matched : ($patterns[0] ?? '*');
-            if ($matched !== '') {
-                header('Vary: Origin');
-            }
+            $allowOrigin = $matched;
+            header('Vary: Origin');
         }
 
-        header('Access-Control-Allow-Origin: ' . $allowOrigin);
-        header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-        header('Access-Control-Allow-Headers: Origin, Content-Type, Accept, Authorization, X-API-Key, X-Requested-With, X-CSRF-TOKEN, Cache-Control, Pragma');
-        header('Access-Control-Expose-Headers: Content-Disposition, Content-Type');
-        header('Access-Control-Allow-Private-Network: true');
-        header('Access-Control-Max-Age: 86400');
+        if ($allowOrigin !== '') {
+            header('Access-Control-Allow-Origin: ' . $allowOrigin);
+            header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+            header('Access-Control-Allow-Headers: Origin, Content-Type, Accept, Authorization, X-API-Key, X-Requested-With, X-CSRF-TOKEN, Cache-Control, Pragma');
+            header('Access-Control-Expose-Headers: Content-Disposition, Content-Type');
+            header('Access-Control-Max-Age: 86400');
+        }
 
         if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'OPTIONS') {
             http_response_code(204);

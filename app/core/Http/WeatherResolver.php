@@ -73,7 +73,6 @@ final class WeatherResolver
     /** 解析出本次天气查询该用的 IP */
     public static function resolveClientIp(): string
     {
-
         if (self::isIntranetHost()) {
             return '';
         }
@@ -83,37 +82,30 @@ final class WeatherResolver
                 return $ip;
             }
         }
-        return self::ipFromProxyHeaders();
+        $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        if (\function_exists('isTrustedProxyIp') && \isTrustedProxyIp($remote)) {
+            return self::ipFromProxyHeaders();
+        }
+        return self::isPublicIp($remote) ? $remote : '';
     }
 
-    /** 从代理头里取**第一个可公网定位**的 IP */
+    /** 从代理头里取最右侧（最近可信跳外）的公网 IP，防 XFF 左侧伪造 */
     private static function ipFromProxyHeaders(): string
     {
-        $headers = [
-            'HTTP_X_FORWARDED_FOR',
-            'HTTP_X_REAL_IP',
-            'HTTP_CF_CONNECTING_IP',   // Cloudflare
-            'HTTP_CLIENT_IP',
-        ];
-        $cands = [];
-        foreach ($headers as $h) {
-            $raw = (string)($_SERVER[$h] ?? '');
-            if ($raw === '') {
-                continue;
-            }
-            // 逗号分隔的链（XFF 可能有多跳）
-            foreach (explode(',', $raw) as $one) {
-                $one = trim($one);
-                // 去掉 IPv6 的方括号端口写法 `[::1]:80`
-                $one = (string)preg_replace('/^\[(.+)\](?::\d+)?$/', '$1', $one);
-                if ($one !== '') {
-                    $cands[] = $one;
-                }
-            }
+        $realIp = trim((string)($_SERVER['HTTP_X_REAL_IP'] ?? ''));
+        $realIp = (string)preg_replace('/^\[(.+)\](?::\d+)?$/', '$1', $realIp);
+        if ($realIp !== '' && self::isPublicIp($realIp)) {
+            return $realIp;
         }
-        foreach ($cands as $c) {
-            if (self::isPublicIp($c)) {
-                return $c;
+
+        $xff = trim((string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+        if ($xff !== '') {
+            foreach (array_reverse(explode(',', $xff)) as $one) {
+                $one = trim($one);
+                $one = (string)preg_replace('/^\[(.+)\](?::\d+)?$/', '$1', $one);
+                if ($one !== '' && self::isPublicIp($one)) {
+                    return $one;
+                }
             }
         }
         return '';

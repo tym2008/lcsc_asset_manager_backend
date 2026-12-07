@@ -64,13 +64,17 @@ final class Middleware
                 Response::unauthorized('登录令牌无效或已过期，请重新登录');
             }
             $stmt = \getDB()->prepare(
-                "SELECT id, username, role, parent_id, permissions, must_change_pw, workspace_id
+                "SELECT id, username, role, parent_id, permissions, must_change_pw, workspace_id, password_hash
                  FROM users WHERE id=? LIMIT 1"
             );
             $stmt->execute([(int)$claims['uid']]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
                 Response::unauthorized('用户不存在或已被删除');
+            }
+            $expectedPv = TokenAuth::passwordFingerprint((string)($row['password_hash'] ?? ''));
+            if (empty($claims['pv']) || !hash_equals($expectedPv, (string)$claims['pv'])) {
+                Response::unauthorized('登录凭证已失效，请重新登录');
             }
             $user = [
                 'id'             => (int)$row['id'],

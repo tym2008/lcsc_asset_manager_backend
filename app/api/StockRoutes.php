@@ -484,13 +484,13 @@ final class StockRoutes
         foreach ($rows as $row) {
             fputcsv($fp, [
                 $row['id'] ?? '',
-                $row['internal_id'] ?? '',
-                $row['platform_part_no'] ?? '',
-                $row['model'] ?? '',
-                $row['product_name'] ?? '',
-                $row['brand'] ?? '',
-                $row['package'] ?? '',
-                $row['location'] ?? '',
+                \csvSafe($row['internal_id'] ?? ''),
+                \csvSafe($row['platform_part_no'] ?? ''),
+                \csvSafe($row['model'] ?? ''),
+                \csvSafe($row['product_name'] ?? ''),
+                \csvSafe($row['brand'] ?? ''),
+                \csvSafe($row['package'] ?? ''),
+                \csvSafe($row['location'] ?? ''),
                 $row['system_qty'] ?? '',
                 '', // actual_qty 留空，由线下盘点人员填写
                 $row['snapshot_time'] ?? date('Y-m-d H:i:s'),

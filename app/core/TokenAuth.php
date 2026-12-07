@@ -49,6 +49,12 @@ final class TokenAuth
         return base64_decode(strtr($data, '-_', '+/'), true);
     }
 
+    /** 计算密码哈希指纹（用于改密/重置密码后自动吊销旧 JWT，不暴露原哈希） */
+    public static function passwordFingerprint(string $passwordHash): string
+    {
+        return substr(hash_hmac('sha256', $passwordHash, self::secret()), 0, 16);
+    }
+
     /** 签发 Bearer Token */
     public static function issue(array $user, bool $remember = false): array
     {
@@ -66,15 +72,20 @@ final class TokenAuth
         }
         $exp = $now + $ttl;
 
-        $header = self::b64UrlEncode((string)json_encode(['typ' => 'JWT', 'alg' => self::ALG]));
-        $payload = self::b64UrlEncode((string)json_encode([
+        $claims = [
             'uid'      => (int)($user['id'] ?? 0),
             'username' => (string)($user['username'] ?? ''),
             'role'     => (string)($user['role'] ?? 'user'),
             'remember' => $remember ? 1 : 0,
             'iat'      => $now,
             'exp'      => $exp,
-        ], JSON_UNESCAPED_UNICODE));
+        ];
+        if (!empty($user['password_hash'])) {
+            $claims['pv'] = self::passwordFingerprint((string)$user['password_hash']);
+        }
+
+        $header = self::b64UrlEncode((string)json_encode(['typ' => 'JWT', 'alg' => self::ALG]));
+        $payload = self::b64UrlEncode((string)json_encode($claims, JSON_UNESCAPED_UNICODE));
 
         $sig = self::b64UrlEncode(hash_hmac('sha256', "{$header}.{$payload}", self::secret(), true));
         return [
@@ -141,11 +152,24 @@ final class TokenAuth
             return trim($m[1]);
         }
 
-        // GET 请求允许 ?token=...（用于 <img> 缩略图或直接下载 CSV/SQL 文件）
+        // GET 请求仅对缩略图/导出下载白名单接口允许 ?token=...（避免普通 API 把 JWT 写入反代日志）
         if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET') {
-            $qToken = trim((string)($_GET['token'] ?? ''));
-            if ($qToken !== '') {
-                return $qToken;
+            $action = strtolower(trim((string)($_GET['action'] ?? '')));
+            $allowQueryTokenActions = [
+                'asset.thumb',
+                'admin.backup_download',
+                'backup.download',
+                'system.export_download',
+                'stock.export_checklist',
+                'stock.stale_export',
+                'bom.shortage_csv',
+                'bom.export_items_csv',
+            ];
+            if (in_array($action, $allowQueryTokenActions, true)) {
+                $qToken = trim((string)($_GET['token'] ?? ''));
+                if ($qToken !== '') {
+                    return $qToken;
+                }
             }
         }
 

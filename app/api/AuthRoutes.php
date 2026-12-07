@@ -175,7 +175,7 @@ final class AuthRoutes
         ];
 
         $GLOBALS['__lcsc_auth_user'] = $authUser;
-        $tokenInfo = TokenAuth::issue($authUser, $rememberMe);
+        $tokenInfo = TokenAuth::issue($authUser + ['password_hash' => (string)$user['password_hash']], $rememberMe);
 
         Response::ok([
             'token'      => $tokenInfo['token'],
@@ -195,7 +195,10 @@ final class AuthRoutes
     private static function handleRefresh(array $user): void
     {
         $remember = !empty($_POST['remember_me']) && $_POST['remember_me'] !== '0';
-        $tokenInfo = TokenAuth::issue($user, $remember);
+        $stmt = \getDB()->prepare('SELECT password_hash FROM users WHERE id=? LIMIT 1');
+        $stmt->execute([(int)$user['id']]);
+        $pwHash = (string)($stmt->fetchColumn() ?: '');
+        $tokenInfo = TokenAuth::issue($user + ['password_hash' => $pwHash], $remember);
         Response::ok([
             'token'      => $tokenInfo['token'],
             'expires_at' => $tokenInfo['expires_at'],

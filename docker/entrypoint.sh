@@ -50,11 +50,10 @@ if (!$items || in_array("*", $items, true)) {
     file_put_contents($out, "map \$http_origin \$lcsc_cors_origin {\n    default \"*\";\n}\nmap \$http_origin \$lcsc_cors_vary {\n    default \"\";\n}\n");
     exit(0);
 }
-$first = str_replace(["\\", "\""], ["\\\\", "\\\""], $items[0]);
-$lines = ["map \$http_origin \$lcsc_cors_origin {", "    default \"{$first}\";"];
+$lines = ["map \$http_origin \$lcsc_cors_origin {", "    default \"\";"];
 foreach ($items as $p) {
     if (strpos($p, "*") !== false) {
-        $regex = "~*^" . str_replace(["\\*", "\\:", "\""], [".*", ":", "\\\""], preg_quote($p, "~")) . "\$";
+        $regex = "~*^" . str_replace(["\\*", "\\:", "\""], ["[^/?#\\s]+", ":", "\\\""], preg_quote($p, "~")) . "\$";
         $lines[] = "    \"{$regex}\" \$http_origin;";
     } else {
         $exact = str_replace(["\\", "\""], ["\\\\", "\\\""], strtolower($p));

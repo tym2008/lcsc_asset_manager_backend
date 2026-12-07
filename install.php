@@ -2,8 +2,8 @@
 declare(strict_types=1);
 /** install.php - 系统安装向导 */
 
-ini_set('display_errors', '1');
-ini_set('display_startup_errors', '1');
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 
 // 输出缓冲：确保错误信息能显示
@@ -131,8 +131,8 @@ if (isset($_GET['reconfig'])) {
         'path' => $rcPath,
     ];
 
-    if ($dbReachable) {
-        // 站点其实可用 → 必须是已登录管理员（此时应走正常后台，而非本入口）
+    if ($dbReachable || $alreadyInstalled) {
+        // 站点已安装或数据库可用 → 必须是已登录管理员（不可因探测失败跳过鉴权）
         define('INSTALL_MODE', true);
         require_once __DIR__ . '/config.php';
         startSession();

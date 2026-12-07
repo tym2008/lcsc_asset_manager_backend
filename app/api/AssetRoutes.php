@@ -168,9 +168,12 @@ final class AssetRoutes
         $file = $svc->resolve($path, $size);
 
         if ($file === null) {
-            // 降级：直跳原图（外链 http(s) 由前端直连，不会走到这里）
+            // 降级：直跳原图（严格校验路径格式并确认物理文件存在）
             $rel = \str_replace('\\', '/', \trim($path));
-            if (\str_starts_with($rel, 'uploads/') && !\str_contains($rel, '..')) {
+            $rootDir = \dirname(__DIR__, 2);
+            if (\preg_match('#^uploads/[A-Za-z0-9_./-]+$#', $rel) === 1
+                && !\str_contains($rel, '..')
+                && \is_file($rootDir . '/' . $rel)) {
                 \header('Cache-Control: private, max-age=300');
                 \header('Location: ' . $rel);
                 exit;
