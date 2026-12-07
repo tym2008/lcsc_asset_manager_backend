@@ -26,8 +26,8 @@ services:
     ports:
       - "${LCSC_BIND_IP:-0.0.0.0}:${LCSC_PORT:-8080}:80"
     volumes:
-      - lcsc_data:/var/www/html
-      - lcsc_sessions:/var/lib/php/sessions
+      - ./lcsc_data:/var/www/html
+      - ./lcsc_sessions:/var/lib/php/sessions
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api.php?action=auth.ping >/dev/null || exit 1"]
       interval: 15s
