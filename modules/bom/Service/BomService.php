@@ -171,7 +171,9 @@ final class BomManager
                 $part = $partStmt->fetch(PDO::FETCH_ASSOC);
             }
 
+            $explicitBound = (int)($it['part_id'] ?? 0) > 0 && is_array($part) && (int)($part['id'] ?? 0) > 0;
             if (!$part && !$isPendingRow) $part = $this->matchPart($partNo, $model);
+            $matchedFound = is_array($part) && (int)($part['id'] ?? 0) > 0;
 
             if ($isPendingRow) {
                 $row = $it;
@@ -190,6 +192,7 @@ final class BomManager
                 ];
                 $row['pending'] = $pending ?: null;
                 $row['pending_missing'] = $this->pendingMissingFields($pending, $model);
+                $row['match_type'] = 'none';
                 $row['status'] = 'unbound';
                 $row['stock'] = 0;
                 $row['gap'] = $qty;
@@ -200,9 +203,8 @@ final class BomManager
                 continue;
             }
 
-            // BOM 行自有参数优先：pending_json 里有值就用它覆盖主库读数。
-
-            if ($part && $pending) {
+            // 未显式绑定主库物料时，允许 BOM 行 pending_json 补充参数展示；已绑定主库物料时以主库实时参数为准
+            if ($matchedFound && !$explicitBound && $pending) {
                 foreach (['model','brand','package','product_type','product_name','customer_part_no','location','parameters'] as $k) {
                     if (isset($pending[$k]) && trim((string)$pending[$k]) !== '') {
                         $part[$k] = (string)$pending[$k];
@@ -210,7 +212,7 @@ final class BomManager
                 }
             }
 
-            if (!$part) {
+            if (!$matchedFound) {
                 $part = [
                     'id'               => 0,
                     'stock'            => 0,
@@ -229,17 +231,18 @@ final class BomManager
             $row = $it;
             $row['part'] = $part;
             $row['pending'] = $pending ?: null;
+            $row['match_type'] = $explicitBound ? 'bound' : ($matchedFound ? 'auto' : 'none');
 
             $row['pending_missing'] = $isPendingRow ? $this->pendingMissingFields($pending, $model) : [];
 
-            if (!$part) {
+            if (!$matchedFound) {
                 $row['status'] = 'not_found';
                 $row['stock'] = 0;
                 $row['gap'] = $qty;
                 $row['alternatives'] = [];
                 $summary['not_found']++;
                 $row['alt_parts'] = [];
-            } elseif ($part) {
+            } else {
                 $stock = (int)$part['stock'];
                 $row['stock'] = $stock;
                 if ($stock >= $qty) {
@@ -269,13 +272,6 @@ final class BomManager
                     $altPartStmt->execute([$part['id'], $this->dataUid, $this->workspaceId, $part['id'], $this->dataUid, $this->workspaceId]);
                     $row['alt_parts'] = $altPartStmt->fetchAll(PDO::FETCH_ASSOC);
                 } catch (Throwable) {}
-            } else {
-                $row['status'] = 'not_found';
-                $row['stock'] = 0;
-                $row['gap'] = $qty;
-                $row['alternatives'] = [];
-                $summary['not_found']++;
-                $row['alt_parts'] = [];
             }
             $items[] = $row;
         }
@@ -421,7 +417,7 @@ final class BomManager
         $qty     = max(1, (int)($post['qty'] ?? 1));
         $versionId = $this->resolveVersionId($pid, $post['version_id'] ?? null);
         if ($this->isVersionReadonly($versionId)) throw new BomException('该版本已发布为只读，请先新建草稿版本再修改');
-        $reference = trim((string)($post['reference'] ?? ''));
+        $reference = trim((string)($post['reference'] ?? ($post['designator'] ?? '')));
         $remark    = trim((string)($post['remark'] ?? ''));
         if ($partNo === '' && $model === '') {
             throw new BomException('编号和型号不能同时为空');
@@ -444,7 +440,7 @@ final class BomManager
         $qty    = max(1, (int)($post['qty'] ?? 1));
         $versionId = $this->resolveVersionId($pid, $post['version_id'] ?? null);
         if ($this->isVersionReadonly($versionId)) throw new BomException('该版本已发布为只读，请先新建草稿版本再修改');
-        $reference = trim((string)($post['reference'] ?? ''));
+        $reference = trim((string)($post['reference'] ?? ($post['designator'] ?? '')));
         $remark    = trim((string)($post['remark'] ?? ''));
         if ($partId <= 0) {
             throw new BomException('请从库内选择一个物料');
@@ -478,7 +474,7 @@ final class BomManager
 
         $versionId = $this->resolveVersionId($pid, $post['version_id'] ?? null);
         if ($this->isVersionReadonly($versionId)) throw new BomException('该版本已发布为只读，请先新建草稿版本再修改');
-        $reference = trim((string)($post['reference'] ?? ''));
+        $reference = trim((string)($post['reference'] ?? ($post['designator'] ?? '')));
         $remark    = trim((string)($post['remark'] ?? ''));
         if (empty($ids)) {
             throw new BomException('未选择任何物料');
@@ -832,6 +828,79 @@ final class BomManager
             'message'      => '已替换为库存标准物料：' . $altPart['platform_part_no'],
             'part_id'      => (int)$altPart['id'],
             'item_id'      => $itemId,
+        ];
+    }
+
+    /** 手动绑定 BOM 需求行到指定库存物料（保留 BOM 原需求型号/编号，仅建立库存关联） */
+    public function bindPart(array $post): array
+    {
+        $pid    = (int)($post['project_id'] ?? 0);
+        $itemId = (int)($post['item_id'] ?? 0);
+        $partId = (int)($post['part_id'] ?? 0);
+        if ($pid <= 0 || $itemId <= 0 || $partId <= 0) {
+            throw new BomException('参数错误：请选择有效的 BOM 项与库存物料');
+        }
+        $pr = $this->loadOwnedProject($pid);
+
+        $itStmt = $this->db->prepare("SELECT id,part_id,platform_part_no,model,version_id FROM bom_items WHERE id=? AND project_id=? AND workspace_id=?");
+        $itStmt->execute([$itemId, $pid, $this->workspaceId]);
+        $item = $itStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$item) {
+            throw new BomException('BOM物料项不存在');
+        }
+        if ((int)($item['version_id'] ?? 0) > 0 && $this->isVersionReadonly((int)$item['version_id'])) {
+            throw new BomException('该物料属于已发布为只读的版本，请先新建草稿版本再修改');
+        }
+
+        $pStmt = $this->db->prepare("SELECT id,internal_id,platform_part_no,model,brand,package,stock,location,product_name FROM parts WHERE id=? AND user_id=? AND status!='deleted' LIMIT 1");
+        $pStmt->execute([$partId, $this->dataUid]);
+        $part = $pStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$part) {
+            throw new BomException('所选库存物料不存在或已被删除');
+        }
+
+        // 保留 BOM 需求行原有的 model / platform_part_no，仅建立 part_id 绑定关系并清理历史 pending_json
+        $this->db->prepare("UPDATE bom_items SET part_id=?, pending_json=NULL, matched=1, is_incomplete_part=0 WHERE id=? AND project_id=? AND workspace_id=?")
+                 ->execute([$partId, $itemId, $pid, $this->workspaceId]);
+
+        $label = trim((string)($part['model'] ?: $part['platform_part_no']));
+        traceLog($this->uid, 'bom_bind_part', 'part', $partId, "BOM手动绑定库存物料:{$pr['name']} item_id:{$itemId} → {$label}");
+
+        return [
+            'message' => '已绑定到库存物料：' . $label,
+            'item_id' => $itemId,
+            'part_id' => $partId,
+            'part'    => $part,
+        ];
+    }
+
+    /** 解除 BOM 需求行的手动绑定 */
+    public function unbindPart(array $post): array
+    {
+        $pid    = (int)($post['project_id'] ?? 0);
+        $itemId = (int)($post['item_id'] ?? 0);
+        if ($pid <= 0 || $itemId <= 0) {
+            throw new BomException('参数错误：缺少 BOM 项 ID');
+        }
+        $pr = $this->loadOwnedProject($pid);
+
+        $itStmt = $this->db->prepare("SELECT id,part_id,version_id FROM bom_items WHERE id=? AND project_id=? AND workspace_id=?");
+        $itStmt->execute([$itemId, $pid, $this->workspaceId]);
+        $item = $itStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$item) {
+            throw new BomException('BOM物料项不存在');
+        }
+        if ((int)($item['version_id'] ?? 0) > 0 && $this->isVersionReadonly((int)$item['version_id'])) {
+            throw new BomException('该物料属于已发布为只读的版本，请先新建草稿版本再修改');
+        }
+
+        $this->db->prepare("UPDATE bom_items SET part_id=NULL, matched=0 WHERE id=? AND project_id=? AND workspace_id=?")
+                 ->execute([$itemId, $pid, $this->workspaceId]);
+
+        traceLog($this->uid, 'bom_unbind_part', 'bom_item', $itemId, "BOM解除物料绑定:{$pr['name']} item_id:{$itemId}");
+        return [
+            'message' => '已解除绑定',
+            'item_id' => $itemId,
         ];
     }
 

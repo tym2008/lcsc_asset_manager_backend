@@ -238,6 +238,16 @@ final class BomRoutes
                 self::handleReplaceAlt($db, $uid, $dataUid);
                 break;
 
+            case 'bind_part':
+                self::requireBomPerm();
+                self::handleBindPart($db, $uid, $dataUid);
+                break;
+
+            case 'unbind_part':
+                self::requireBomPerm();
+                self::handleUnbindPart($db, $uid, $dataUid);
+                break;
+
             case 'rebuild_all_cost':
                 self::handleRebuildAllCost($db, $uid, $dataUid);
                 break;
@@ -562,6 +572,30 @@ final class BomRoutes
             if ($isAjax) Response::error($e->getMessage(), $e->errCode);
             $_SESSION['action_error'] = $e->getMessage();
             Response::redirect('index.php?v=bom&id=' . (int)($_POST['project_id'] ?? 0) . $filter . '&flash=err');
+        }
+    }
+
+    /** POST bom.bind_part — 手动将 BOM 需求项绑定到指定库存物料 */
+    private static function handleBindPart(\PDO $db, int $uid, int $dataUid): void
+    {
+        $bom = new \BomManager($db, $uid, $dataUid);
+        try {
+            $result = $bom->bindPart($_POST);
+            Response::ok($result, $result['message']);
+        } catch (\BomException $e) {
+            Response::error($e->getMessage(), $e->errCode);
+        }
+    }
+
+    /** POST bom.unbind_part — 解除 BOM 需求项的手动绑定 */
+    private static function handleUnbindPart(\PDO $db, int $uid, int $dataUid): void
+    {
+        $bom = new \BomManager($db, $uid, $dataUid);
+        try {
+            $result = $bom->unbindPart($_POST);
+            Response::ok($result, $result['message']);
+        } catch (\BomException $e) {
+            Response::error($e->getMessage(), $e->errCode);
         }
     }
 

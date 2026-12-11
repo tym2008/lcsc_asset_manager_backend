@@ -368,28 +368,27 @@ final class PartManager
 
         $q = trim($q);
         if ($q !== '') {
-            $keywords = preg_split('/\s+/', $q, -1, PREG_SPLIT_NO_EMPTY);
+            $searchCols = ['model', 'product_name', 'remark', 'platform_part_no', 'package', 'location', 'parameters', 'brand', 'parameters_text'];
+            $likeFrags = array_map(
+                static fn(string $col): string => "REPLACE(REPLACE(REPLACE(LOWER({$col}),'-',''),' ',''),'_','') LIKE ?",
+                $searchCols
+            );
+            $keywords = preg_split('/\s+/', $q, -1, PREG_SPLIT_NO_EMPTY) ?: [];
             foreach ($keywords as $kw) {
-                $like = '%' . $kw . '%';
+                $normalizedKw = normalizeSearchTerm($kw);
+                $kwLike = "%{$normalizedKw}%";
+                $frags = $likeFrags;
+                $bind = array_fill(0, count($searchCols), $kwLike);
 
                 if (preg_match('/^#(\d+)$/i', $kw, $m) || preg_match('/^P(0\d+)$/i', $kw, $m)) {
-                    $where[] = "(internal_id=? OR REPLACE(REPLACE(REPLACE(LOWER(model),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(product_name),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(remark),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(platform_part_no),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(parameters),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(parameters_text),'-',''),' ',''),'_','') LIKE ?)";
-                    $normalizedKw = normalizeSearchTerm($kw);
-                    $kwLike = "%{$normalizedKw}%";
-                    array_push($params, (int)$m[1], $kwLike, $kwLike, $kwLike, $kwLike, $kwLike, $kwLike);
-                } else {
-                    // 模糊匹配：去除连字符/空格/下划线+小写后匹配
-                    $normalizedKw = normalizeSearchTerm($kw);
-                    $kwLike = "%{$normalizedKw}%";
-
-                    if (ctype_digit($kw)) {
-                        $where[] = "(REPLACE(REPLACE(REPLACE(LOWER(model),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(product_name),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(remark),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(platform_part_no),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(parameters),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(brand),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(parameters_text),'-',''),' ',''),'_','') LIKE ? OR internal_id=?)";
-                        array_push($params, $kwLike, $kwLike, $kwLike, $kwLike, $kwLike, $kwLike, $kwLike, (int)$kw);
-                    } else {
-                        $where[] = "(REPLACE(REPLACE(REPLACE(LOWER(model),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(product_name),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(remark),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(platform_part_no),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(parameters),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(brand),'-',''),' ',''),'_','') LIKE ? OR REPLACE(REPLACE(REPLACE(LOWER(parameters_text),'-',''),' ',''),'_','') LIKE ?)";
-                        array_push($params, $kwLike, $kwLike, $kwLike, $kwLike, $kwLike, $kwLike, $kwLike);
-                    }
+                    array_unshift($frags, 'internal_id=?');
+                    array_unshift($bind, (int)$m[1]);
+                } elseif (ctype_digit($kw)) {
+                    $frags[] = 'internal_id=?';
+                    $bind[] = (int)$kw;
                 }
+                $where[] = '(' . implode(' OR ', $frags) . ')';
+                array_push($params, ...$bind);
             }
         }
         $whereSql = 'WHERE ' . implode(' AND ', $where);
