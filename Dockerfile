@@ -26,8 +26,9 @@ ENV TZ=Asia/Shanghai
 RUN set -eux; \
     echo "[lcsc] apk source: ${APK_MIRROR:-official}"; \
     if [ -n "$APK_MIRROR" ]; then \
-        host="${APK_MIRROR#http://}"; host="${host#https://}"; host="${host%/}"; \
-        sed -i "s#dl-cdn.alpinelinux.org#${host}#g" /etc/apk/repositories; \
+        host="${APK_MIRROR#http://}"; host="${host#https://}"; host="${host%/}"; host="${host%/alpine}"; \
+        sed -i -E "s#https?://(dl-cdn|cdn)\.alpinelinux\.org(/alpine)?/#https://${host}/alpine/#g" /etc/apk/repositories; \
+        cat /etc/apk/repositories; \
     fi; \
     apk add --no-cache \
         nginx \
