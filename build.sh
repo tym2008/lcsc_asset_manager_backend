@@ -88,12 +88,20 @@ gen_secret() {
 }
 
 EXISTING_PORT="$(read_env_val LCSC_PORT .env)"
+EXISTING_BIND_IP="$(read_env_val LCSC_BIND_IP .env)"
 EXISTING_USER="$(read_env_val LCSC_ADMIN_USER .env)"
 EXISTING_JWT="$(read_env_val LCSC_JWT_SECRET .env)"
 EXISTING_CORS="$(read_env_val CORS_ALLOW_ORIGINS .env)"
+EXISTING_TZ="$(read_env_val LCSC_TZ .env)"
+EXISTING_PHP_IMAGE="$(read_env_val PHP_IMAGE .env)"
+EXISTING_COMPOSER_IMAGE="$(read_env_val COMPOSER_IMAGE .env)"
+EXISTING_APK_MIRROR="$(read_env_val APK_MIRROR .env)"
+EXISTING_COMPOSER_MIRROR="$(read_env_val COMPOSER_MIRROR .env)"
 
 DEFAULT_PORT="${EXISTING_PORT:-8080}"
+BIND_IP="${EXISTING_BIND_IP:-0.0.0.0}"
 DEFAULT_USER="${EXISTING_USER:-admin}"
+APP_TZ="${EXISTING_TZ:-Asia/Shanghai}"
 EDITION="personal"
 
 echo "=================================================="
@@ -152,13 +160,73 @@ while true; do
 done
 unset ADMIN_PASS_CONFIRM
 
+# 5.5) 交互选择：是否使用国内镜像源构建
+CN_PHP_IMAGE_DEFAULT="docker.m.daocloud.io/library/php:8.3-fpm-alpine"
+CN_COMPOSER_IMAGE_DEFAULT="docker.m.daocloud.io/library/composer:2"
+CN_APK_MIRROR_DEFAULT="mirrors.aliyun.com"
+CN_COMPOSER_MIRROR_DEFAULT="https://mirrors.aliyun.com/composer/"
+
+if [ -n "$EXISTING_PHP_IMAGE" ] || [ -n "$EXISTING_COMPOSER_IMAGE" ] || [ -n "$EXISTING_APK_MIRROR" ] || [ -n "$EXISTING_COMPOSER_MIRROR" ]; then
+    MIRROR_PROMPT="是否使用国内镜像源构建 Docker 镜像（Docker/APK/Composer）？[Y/n]: "
+    MIRROR_DEFAULT="Y"
+else
+    MIRROR_PROMPT="是否使用国内镜像源构建 Docker 镜像（Docker/APK/Composer）？[y/N]: "
+    MIRROR_DEFAULT="N"
+fi
+
+USE_CN_MIRROR=0
+while true; do
+    read -r -p "$MIRROR_PROMPT" INPUT_MIRROR
+    INPUT_MIRROR="${INPUT_MIRROR:-$MIRROR_DEFAULT}"
+    case "$INPUT_MIRROR" in
+        y|Y|yes|YES)
+            USE_CN_MIRROR=1
+            break
+            ;;
+        n|N|no|NO)
+            USE_CN_MIRROR=0
+            break
+            ;;
+        *)
+            echo "[WARN] 请输入 y（使用国内镜像源）或 n（使用官方源）。"
+            ;;
+    esac
+done
+
+if [ "$USE_CN_MIRROR" -eq 1 ]; then
+    BUILD_PHP_IMAGE="${EXISTING_PHP_IMAGE:-$CN_PHP_IMAGE_DEFAULT}"
+    BUILD_COMPOSER_IMAGE="${EXISTING_COMPOSER_IMAGE:-$CN_COMPOSER_IMAGE_DEFAULT}"
+    BUILD_APK_MIRROR="${EXISTING_APK_MIRROR:-$CN_APK_MIRROR_DEFAULT}"
+    BUILD_COMPOSER_MIRROR="${EXISTING_COMPOSER_MIRROR:-$CN_COMPOSER_MIRROR_DEFAULT}"
+    echo "[INFO] 已启用国内镜像源构建："
+    echo "       PHP_IMAGE       = ${BUILD_PHP_IMAGE}"
+    echo "       COMPOSER_IMAGE  = ${BUILD_COMPOSER_IMAGE}"
+    echo "       APK_MIRROR      = ${BUILD_APK_MIRROR}"
+    echo "       COMPOSER_MIRROR = ${BUILD_COMPOSER_MIRROR}"
+else
+    BUILD_PHP_IMAGE=""
+    BUILD_COMPOSER_IMAGE=""
+    BUILD_APK_MIRROR=""
+    BUILD_COMPOSER_MIRROR=""
+    echo "[INFO] 将使用官方默认源构建 Docker 镜像。"
+fi
+
+export PHP_IMAGE="${BUILD_PHP_IMAGE:-php:8.3-fpm-alpine}"
+export COMPOSER_IMAGE="${BUILD_COMPOSER_IMAGE:-composer:2}"
+export APK_MIRROR="${BUILD_APK_MIRROR}"
+export COMPOSER_MIRROR="${BUILD_COMPOSER_MIRROR}"
+
 # 6) 构建后端 Docker 单容器镜像
 echo ""
 echo "[1/4] 正在构建单容器后端 Docker 镜像..."
 if [ ! -f ".env" ] && [ -f ".env.example" ]; then
     cp .env.example .env
 fi
-$COMPOSE_CMD build
+$COMPOSE_CMD build \
+    --build-arg PHP_IMAGE="$PHP_IMAGE" \
+    --build-arg COMPOSER_IMAGE="$COMPOSER_IMAGE" \
+    --build-arg APK_MIRROR="$APK_MIRROR" \
+    --build-arg COMPOSER_MIRROR="$COMPOSER_MIRROR"
 
 # 7) 使用镜像内 PHP 计算与前端一致的两层不可逆哈希（PBKDF2-HMAC-SHA256 + bcrypt）
 #    明文密码通过 stdin 传入，不在命令行参数或磁盘明文留存
@@ -191,7 +259,7 @@ echo "[3/4] 正在写入 .env（仅保存不可逆哈希 LCSC_ADMIN_PASS_HASH，
 cat > .env <<EOF
 # 由 build.sh 自动生成（仅保存不可逆密码哈希，不包含管理员明文密码）
 LCSC_PORT=${HOST_PORT}
-LCSC_BIND_IP=0.0.0.0
+LCSC_BIND_IP=${BIND_IP}
 
 LCSC_DB_PATH=/var/www/html/data/lcsc.sqlite
 
@@ -202,8 +270,18 @@ LCSC_ADMIN_PASS_HASH='${PASS_HASH}'
 
 LCSC_JWT_SECRET=${JWT_SECRET}
 CORS_ALLOW_ORIGINS=${CORS_ORIGINS}
-LCSC_TZ=Asia/Shanghai
+LCSC_TZ=${APP_TZ}
 EOF
+if [ "$USE_CN_MIRROR" -eq 1 ]; then
+    cat >> .env <<EOF
+
+# 国内构建镜像源（由 build.sh 启用）
+PHP_IMAGE=${BUILD_PHP_IMAGE}
+COMPOSER_IMAGE=${BUILD_COMPOSER_IMAGE}
+APK_MIRROR=${BUILD_APK_MIRROR}
+COMPOSER_MIRROR=${BUILD_COMPOSER_MIRROR}
+EOF
+fi
 chmod 600 .env
 
 # 9) 启动单容器服务

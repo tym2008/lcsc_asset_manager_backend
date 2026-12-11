@@ -4,7 +4,7 @@
 
 ## 1. 一键构建、启动与关闭（推荐）
 
-运行交互式脚本 [build.sh](build.sh)，按提示输入宿主机映射端口、管理员用户名和密码（脚本使用与前端一致的 `PBKDF2-HMAC-SHA256` + `bcrypt` 不可逆加密保存至 `.env` 的 `LCSC_ADMIN_PASS_HASH`，不落盘明文密码），随后自动构建单容器镜像并启动服务：
+运行交互式脚本 [build.sh](build.sh)，按提示输入宿主机映射端口、管理员用户名和密码，并选择是否使用国内镜像源（DaoCloud Docker + 阿里云 APK/Composer）构建（脚本使用与前端一致的 `PBKDF2-HMAC-SHA256` + `bcrypt` 不可逆加密保存至 `.env` 的 `LCSC_ADMIN_PASS_HASH`，不落盘明文密码），随后自动构建单容器镜像并启动服务：
 
 ```bash
 chmod +x build.sh
