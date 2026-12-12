@@ -153,7 +153,7 @@ final class BomManager
         $rawItems = $is->fetchAll(PDO::FETCH_ASSOC);
 
         // 预编译 parts 表查询
-        $partStmt = $this->db->prepare("SELECT id,stock,model,platform_part_no,product_name,brand,package,parameters,product_type,platform_id,location,customer_part_no,low_stock_threshold,remark FROM parts WHERE id=? AND user_id=?");
+        $partStmt = $this->db->prepare("SELECT id,internal_id,stock,model,platform_part_no,product_name,brand,package,parameters,product_type,platform_id,location,customer_part_no,low_stock_threshold,remark FROM parts WHERE id=? AND user_id=?");
 
         $summary = ['ok' => 0, 'insufficient' => 0, 'not_found' => 0, 'unbound' => 0];
         $items = [];
@@ -179,6 +179,7 @@ final class BomManager
                 $row = $it;
                 $row['part'] = [
                     'id'               => 0,
+                    'internal_id'      => 0,
                     'stock'            => 0,
                     'model'            => (string)($pending['model'] ?? $model),
                     'platform_part_no' => $partNo,
@@ -215,6 +216,7 @@ final class BomManager
             if (!$matchedFound) {
                 $part = [
                     'id'               => 0,
+                    'internal_id'      => 0,
                     'stock'            => 0,
                     'model'            => (string)($pending['model'] ?? $model),
                     'platform_part_no' => $partNo,
