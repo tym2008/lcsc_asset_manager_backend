@@ -47,7 +47,17 @@ final class SystemRoutes
                 break;
 
             case 'label_config_save':
+                \verifyCsrfSafe();
                 self::handleLabelConfigSave($uid);
+                break;
+
+            case 'receipt_config_get':
+                self::handleReceiptConfigGet();
+                break;
+
+            case 'receipt_config_save':
+                \verifyCsrfSafe();
+                self::handleReceiptConfigSave($uid);
                 break;
 
             default:
@@ -229,5 +239,140 @@ final class SystemRoutes
 
         \traceLog($uid, 'label_config_save', 'setting', 0, '保存专用标签打印模板与设备参数');
         Response::ok(self::readLabelConfig(), '标签配置已保存');
+    }
+
+    /** 读取已保存的自定义小票模板与小票打印机配置 */
+    private static function readReceiptConfig(): array
+    {
+        $rawTemplates = \getSetting('receipt_templates_json', '');
+        $rawPrinter   = \getSetting('receipt_printer_json', '');
+        $templates = json_decode((string)$rawTemplates, true);
+        $printer   = json_decode((string)$rawPrinter, true);
+        return [
+            'templates' => is_array($templates) ? $templates : null,
+            'printer'   => is_array($printer) ? $printer : null,
+        ];
+    }
+
+    /** GET system.receipt_config_get — 获取出库小票模板与小票打印机配置 */
+    private static function handleReceiptConfigGet(): void
+    {
+        if (!\hasFeature('print_label')) {
+            Response::forbidden('当前版本未开启打印功能');
+        }
+        Response::ok(self::readReceiptConfig());
+    }
+
+    /** 清洗单套小票模板配置 */
+    private static function sanitizeReceiptTemplate(array $tpl): ?array
+    {
+        if (empty($tpl['id'])) {
+            return null;
+        }
+        $cleanId = mb_substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$tpl['id']) ?? '', 0, 48);
+        if ($cleanId === '') {
+            return null;
+        }
+        $cleanStr = static fn(mixed $val, int $maxLen, string $fallback = ''): string =>
+            mb_substr(trim((string)($val ?? $fallback)), 0, $maxLen);
+
+        $itemFields = is_array($tpl['itemFields'] ?? null) ? $tpl['itemFields'] : [];
+        return [
+            'id'           => $cleanId,
+            'name'         => $cleanStr($tpl['name'] ?? '自定义小票模板', 48, '自定义小票模板'),
+            'widthMm'      => max(30.0, min(120.0, round((float)($tpl['widthMm'] ?? 50), 1))),
+            'marginXMm'    => max(0.0, min(15.0, round((float)($tpl['marginXMm'] ?? 1.5), 1))),
+            'paddingTopMm' => max(0.0, min(20.0, round((float)($tpl['paddingTopMm'] ?? 2.0), 1))),
+            'title'        => $cleanStr($tpl['title'] ?? '物料出库小票', 64, '物料出库小票'),
+            'subtitle'     => $cleanStr($tpl['subtitle'] ?? '', 96),
+            'footerText'   => $cleanStr($tpl['footerText'] ?? '请核对实物与数量后签收', 120),
+            'titleFontMm'  => max(2.2, min(8.0, round((float)($tpl['titleFontMm'] ?? 3.6), 1))),
+            'bodyFontMm'   => max(1.6, min(5.0, round((float)($tpl['bodyFontMm'] ?? 2.3), 1))),
+            'metaFontMm'   => max(1.4, min(4.0, round((float)($tpl['metaFontMm'] ?? 1.9), 1))),
+            'lineSpacing'  => max(1.05, min(2.0, round((float)($tpl['lineSpacing'] ?? 1.25), 2))),
+            'showOrderMeta'=> !empty($tpl['showOrderMeta']),
+            'showOperator' => !empty($tpl['showOperator']),
+            'showRemark'   => !empty($tpl['showRemark']),
+            'showSummary'  => !empty($tpl['showSummary']),
+            'showQr'       => !empty($tpl['showQr']),
+            'qrSizeMm'     => max(10.0, min(40.0, round((float)($tpl['qrSizeMm'] ?? 18.0), 1))),
+            'itemFields'   => [
+                'model'       => array_key_exists('model', $itemFields) ? !empty($itemFields['model']) : true,
+                'productName' => array_key_exists('productName', $itemFields) ? !empty($itemFields['productName']) : true,
+                'partNo'      => array_key_exists('partNo', $itemFields) ? !empty($itemFields['partNo']) : true,
+                'packageName' => array_key_exists('packageName', $itemFields) ? !empty($itemFields['packageName']) : true,
+                'brand'       => array_key_exists('brand', $itemFields) ? !empty($itemFields['brand']) : true,
+                'location'    => array_key_exists('location', $itemFields) ? !empty($itemFields['location']) : true,
+                'qty'         => array_key_exists('qty', $itemFields) ? !empty($itemFields['qty']) : true,
+                'stockAfter'  => array_key_exists('stockAfter', $itemFields) ? !empty($itemFields['stockAfter']) : true,
+            ],
+        ];
+    }
+
+    /** POST system.receipt_config_save — 保存小票模板与小票打印机参数 */
+    private static function handleReceiptConfigSave(int $uid): void
+    {
+        if (!\hasFeature('print_label') || (!\hasPermission('can_print') && !\hasPermission('can_edit'))) {
+            Response::forbidden('无保存小票打印配置权限');
+        }
+
+        $templatesIn = $_POST['templates'] ?? null;
+        $printerIn   = $_POST['printer'] ?? null;
+
+        if ($templatesIn !== null) {
+            $templatesArr = is_string($templatesIn) ? json_decode($templatesIn, true) : $templatesIn;
+            if (!is_array($templatesArr)) {
+                Response::error('小票模板配置格式无效', 400);
+            }
+            $cleanTemplates = [];
+            foreach (array_slice($templatesArr, 0, 20) as $tpl) {
+                if (!is_array($tpl)) {
+                    continue;
+                }
+                $sanitized = self::sanitizeReceiptTemplate($tpl);
+                if ($sanitized !== null) {
+                    $cleanTemplates[] = $sanitized;
+                }
+            }
+            $encodedTpl = (string)json_encode($cleanTemplates, JSON_UNESCAPED_UNICODE);
+            if (strlen($encodedTpl) > 131072) {
+                Response::error('小票模板配置过大（上限 128KB）', 400);
+            }
+            \setSetting('receipt_templates_json', $encodedTpl);
+        }
+
+        if ($printerIn !== null) {
+            $printerArr = is_string($printerIn) ? json_decode($printerIn, true) : $printerIn;
+            if (!is_array($printerArr)) {
+                Response::error('小票打印机配置格式无效', 400);
+            }
+            $allowedBrands = ['dtpweb', 'puqu', 'escpos_serial', 'escpos_usb', 'browser'];
+            $brand = in_array($printerArr['brand'] ?? 'escpos_usb', $allowedBrands, true)
+                ? (string)$printerArr['brand']
+                : 'escpos_usb';
+            $dpi = ((int)($printerArr['dpi'] ?? 203)) >= 300 ? 300 : 203;
+            $allowedBaud = [9600, 19200, 38400, 57600, 115200];
+            $baud = (int)($printerArr['serialBaudRate'] ?? 9600);
+            if (!in_array($baud, $allowedBaud, true)) {
+                $baud = 9600;
+            }
+            $cleanPrinter = [
+                'brand'            => $brand,
+                'printerName'      => mb_substr(trim((string)($printerArr['printerName'] ?? '')), 0, 128),
+                'dpi'              => $dpi,
+                'darkness'         => max(0, min(14, (int)($printerArr['darkness'] ?? 6))),
+                'speed'            => max(0, min(4, (int)($printerArr['speed'] ?? 2))),
+                'offsetX'          => max(-20.0, min(20.0, round((float)($printerArr['offsetX'] ?? 0), 2))),
+                'feedBottomMm'     => max(0.0, min(50.0, round((float)($printerArr['feedBottomMm'] ?? 6.0), 1))),
+                'cutPaper'         => !empty($printerArr['cutPaper']),
+                'serialBaudRate'   => $baud,
+                'activeTemplateId' => mb_substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($printerArr['activeTemplateId'] ?? 'rcpt_50_std')) ?? 'rcpt_50_std', 0, 48),
+            ];
+            $encodedPrt = (string)json_encode($cleanPrinter, JSON_UNESCAPED_UNICODE);
+            \setSetting('receipt_printer_json', $encodedPrt);
+        }
+
+        \traceLog($uid, 'receipt_config_save', 'setting', 0, '保存小票打印模板与设备参数');
+        Response::ok(self::readReceiptConfig(), '小票配置已保存');
     }
 }

@@ -865,6 +865,13 @@ final class StockManager
                     COALESCE(sl.operator, '') AS operator,
                     COALESCE(sl.reviewed_at, '') AS reviewed_at,
                     COALESCE(p.model, '') AS model,
+                    COALESCE(p.product_name, '') AS product_name,
+                    COALESCE(p.package, '') AS package,
+                    COALESCE(p.brand, '') AS brand,
+                    COALESCE(p.location, '') AS location,
+                    COALESCE(p.stock, 0) AS current_stock,
+                    COALESCE(p.internal_id, 0) AS internal_id,
+                    COALESCE(p.product_type, '') AS product_type,
                     COALESCE(u.username, '') AS username
              FROM stock_log sl
              LEFT JOIN parts p ON p.id = sl.part_id

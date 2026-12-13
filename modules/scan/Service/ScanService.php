@@ -41,7 +41,12 @@ final class ScanService
     {
         try {
             $stmt = $this->db->prepare(
-                "SELECT sl.*, p.model
+                "SELECT sl.*, p.model,
+                        COALESCE(p.product_name, '') AS product_name,
+                        COALESCE(p.package, '') AS package,
+                        COALESCE(p.brand, '') AS brand,
+                        COALESCE(p.location, '') AS location,
+                        COALESCE(p.stock, 0) AS current_stock
                  FROM scan_log sl
                  LEFT JOIN parts p ON p.id = sl.part_id
                  WHERE sl.user_id=? AND DATE(sl.created_at)=CURDATE()

@@ -154,7 +154,7 @@ function resolveRequiredApiKeyScope(string $module, string $method): ?string
         'bom'    => ['overview', 'export_items_csv', 'projects', 'shortage', 'items', 'cost_summary', 'list_versions', 'shortage_csv', 'diff_versions', 'project_detail', 'version_detail'],
         'health' => ['summary', 'detail'],
         'stock'  => ['export_checklist', 'stale_export', 'order_detail', 'review_list', 'session_list', 'session_detail', 'order_columns'],
-        'system' => ['export_overview', 'export_download', 'pending_summary', 'print_data', 'label_config_get'],
+        'system' => ['export_overview', 'export_download', 'pending_summary', 'print_data', 'label_config_get', 'receipt_config_get'],
     ];
     if (isset($readOnlyByModule[$module])) {
         $isRead = in_array($method, $readOnlyByModule[$module], true);
