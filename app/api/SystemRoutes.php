@@ -214,14 +214,13 @@ final class SystemRoutes
             if (!is_array($printerArr)) {
                 Response::error('打印机配置格式无效', 400);
             }
-            $brand = in_array($printerArr['brand'] ?? 'dtpweb', ['dtpweb', 'puqu', 'browser'], true)
-                ? (string)$printerArr['brand']
-                : 'dtpweb';
+            $rawBrand = (string)($printerArr['brand'] ?? 'puqu');
+            $brand = in_array($rawBrand, ['dtpweb', 'puqu', 'browser'], true) ? $rawBrand : 'puqu';
             $dpi = ((int)($printerArr['dpi'] ?? 203)) >= 300 ? 300 : 203;
-            $gapType = in_array((int)($printerArr['gapType'] ?? 2), [0, 2, 3], true) ? (int)$printerArr['gapType'] : 2;
-            $qtySource = in_array($printerArr['qtySource'] ?? 'op', ['op', 'stock', 'both'], true)
-                ? (string)$printerArr['qtySource']
-                : 'op';
+            $rawGapType = (int)($printerArr['gapType'] ?? 2);
+            $gapType = in_array($rawGapType, [0, 2, 3], true) ? $rawGapType : 2;
+            $rawQtySource = (string)($printerArr['qtySource'] ?? 'op');
+            $qtySource = in_array($rawQtySource, ['op', 'stock', 'both'], true) ? $rawQtySource : 'op';
             $cleanPrinter = [
                 'brand'            => $brand,
                 'printerName'      => mb_substr(trim((string)($printerArr['printerName'] ?? '')), 0, 128),
@@ -347,9 +346,8 @@ final class SystemRoutes
                 Response::error('小票打印机配置格式无效', 400);
             }
             $allowedBrands = ['dtpweb', 'puqu', 'escpos_serial', 'escpos_usb', 'browser'];
-            $brand = in_array($printerArr['brand'] ?? 'escpos_usb', $allowedBrands, true)
-                ? (string)$printerArr['brand']
-                : 'escpos_usb';
+            $rawBrand = (string)($printerArr['brand'] ?? 'dtpweb');
+            $brand = in_array($rawBrand, $allowedBrands, true) ? $rawBrand : 'dtpweb';
             $dpi = ((int)($printerArr['dpi'] ?? 203)) >= 300 ? 300 : 203;
             $allowedBaud = [9600, 19200, 38400, 57600, 115200];
             $baud = (int)($printerArr['serialBaudRate'] ?? 9600);
