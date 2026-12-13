@@ -502,10 +502,40 @@ final class BomRoutes
         try {
             $pid = (int)($_POST['project_id'] ?? 0);
             $mode = trim((string)($_POST['checkout_mode'] ?? 'all_or_nothing'));
+            if ($mode === 'allow_partial') $mode = 'partial';
             if (!in_array($mode, ['all_or_nothing', 'partial'], true)) $mode = 'all_or_nothing';
             $versionId = (int)($_POST['version_id'] ?? 0);
             $copies = max(1, min(999, (int)($_POST['copies'] ?? 1)));
-            $result = $bom->bomCheckout($pid, $mode, $versionId > 0 ? $versionId : null, $copies);
+
+            $lossMode = trim((string)($_POST['loss_mode'] ?? 'none'));
+            if (!in_array($lossMode, ['none', 'percent', 'fixed', 'manual'], true)) {
+                $lossMode = 'none';
+            }
+            $lossValue = max(0.0, min(10000.0, round((float)($_POST['loss_value'] ?? 0), 2)));
+
+            $rawItemQtys = $_POST['item_qtys'] ?? null;
+            $itemQtysArr = is_string($rawItemQtys) ? json_decode($rawItemQtys, true) : $rawItemQtys;
+            $cleanItemQtys = [];
+            if (is_array($itemQtysArr)) {
+                $count = 0;
+                foreach ($itemQtysArr as $itemIdKey => $qtyVal) {
+                    if ($count >= 5000) break;
+                    $iid = (int)$itemIdKey;
+                    if ($iid <= 0) continue;
+                    $cleanItemQtys[$iid] = max(0, min(1000000, (int)$qtyVal));
+                    $count++;
+                }
+            }
+
+            $result = $bom->bomCheckout(
+                $pid,
+                $mode,
+                $versionId > 0 ? $versionId : null,
+                $copies,
+                $lossMode,
+                $lossValue,
+                $cleanItemQtys
+            );
             if ($isAjax) Response::ok($result, $result['message']);
             Response::redirect('index.php?v=bom&id=' . $pid . $filter);
         } catch (\BomException $e) {

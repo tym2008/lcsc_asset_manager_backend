@@ -558,12 +558,33 @@ final class BomManager
         return ['deleted_count' => count($ids)];
     }
 
-    /** BOM 一键出库（事务性扣减） */
-    public function bomCheckout(int $pid, string $mode = 'all_or_nothing', $versionId = null, int $copies = 1): array
+    /** BOM 一键出库（事务性扣减，支持套数 + 备损模式 + 逐项实际出库数量） */
+    public function bomCheckout(
+        int $pid,
+        string $mode = 'all_or_nothing',
+        $versionId = null,
+        int $copies = 1,
+        string $lossMode = 'none',
+        float $lossValue = 0.0,
+        array $itemQtys = []
+    ): array
     {
         $pr     = $this->loadOwnedProject($pid);
         if (!in_array($mode, ['all_or_nothing', 'partial'], true)) $mode = 'all_or_nothing';
         $copies = max(1, min(999, $copies));
+        if (!in_array($lossMode, ['none', 'percent', 'fixed', 'manual'], true)) $lossMode = 'none';
+        $lossValue = max(0.0, min(10000.0, $lossValue));
+
+        $lossTag = match ($lossMode) {
+            'percent' => $lossValue > 0 ? ('+' . rtrim(rtrim(number_format($lossValue, 2, '.', ''), '0'), '.') . '%备损') : '',
+            'fixed'   => $lossValue > 0 ? ('+' . max(0, (int)round($lossValue)) . '件备损') : '',
+            'manual'  => '手动实出',
+            default   => '',
+        };
+        if ($lossTag === '' && !empty($itemQtys)) {
+            $lossTag = '手动实出';
+        }
+        $batchSuffix = '×' . $copies . '套' . ($lossTag !== '' ? '(' . $lossTag . ')' : '');
 
         $vid = $this->resolveVersionId($pid, $versionId);
         if ($this->isVersionReadonly($vid)) {
@@ -584,7 +605,23 @@ final class BomManager
              WHERE pa.target_part_id = ? AND p.user_id=? AND p.workspace_id=? AND (p.status IS NULL OR p.status<>'deleted')
         ");
         $plans = [];   // 每行：need / 本料扣减 / 替代料扣减清单
+        $skippedRows = 0;
         foreach ($items as $it) {
+            $itemId = (int)$it['id'];
+            $baseNeed = max(0, (int)$it['qty']) * $copies;
+            $calcNeed = match ($lossMode) {
+                'percent' => $baseNeed + (int)ceil($baseNeed * min(500.0, $lossValue) / 100.0),
+                'fixed'   => $baseNeed + max(0, min(100000, (int)round($lossValue))),
+                default   => $baseNeed,
+            };
+            $need = array_key_exists($itemId, $itemQtys)
+                ? max(0, min(1000000, (int)$itemQtys[$itemId]))
+                : $calcNeed;
+            if ($need <= 0) {
+                $skippedRows++;
+                continue;
+            }
+
             $model = (string)$it['model'];
             $partNo = (string)$it['platform_part_no'];
             $part = null;
@@ -596,7 +633,6 @@ final class BomManager
                 $unmatched[] = ['model' => $model, 'part_no' => $partNo, 'reason' => '未匹配主库物料'];
                 continue;
             }
-            $need = (int)$it['qty'] * $copies;
             $own  = (int)$part['stock'];
             // 替代料可用量（双向去重）
             $altStmt->execute([(int)$part['id'], $this->dataUid, $this->workspaceId, (int)$part['id'], $this->dataUid, $this->workspaceId]);
@@ -605,10 +641,13 @@ final class BomManager
         }
         if ($unmatched) {
             throw new BomException(
-                '出库已取消：BOM 内存在 ' . count($unmatched) . ' 行未匹配主库物料，请先「匹配库料」绑定或删除这些行',
+                '出库已取消：BOM 内存在 ' . count($unmatched) . ' 行未匹配主库物料，请先「匹配库料」绑定或将对应行实出数量调为 0 跳过',
                 4,
                 ['kind' => 'unmatched', 'reasons' => $unmatched]
             );
+        }
+        if (!$plans) {
+            throw new BomException('出库已取消：没有实际出库数量大于 0 的物料行', 4);
         }
 
         $shortages = [];
@@ -657,7 +696,7 @@ final class BomManager
 
         // ③ 执行扣减（事务）：按②的分配结果扣减，替代料写独立流水
         $syncPartIds = [];
-        $stats = ['matched' => 0, 'not_found' => 0, 'insufficient' => 0, 'partial_qty' => 0, 'total_qty' => 0, 'alt_qty' => 0, 'total_rows' => count($items), 'copies' => $copies];
+        $stats = ['matched' => 0, 'not_found' => 0, 'insufficient' => 0, 'partial_qty' => 0, 'total_qty' => 0, 'alt_qty' => 0, 'total_rows' => count($items), 'skipped_rows' => $skippedRows, 'copies' => $copies, 'loss_mode' => $lossMode, 'loss_value' => $lossValue];
         $this->db->beginTransaction();
         try {
             foreach ($plans as $pl) {
@@ -669,7 +708,7 @@ final class BomManager
                         'platform_part_no' => (string)$pl['part']['platform_part_no'],
                         'change_type' => 'bom_out', 'qty_change' => $pl['take_own'],
                         'qty_before' => $before, 'qty_after' => $before - $pl['take_own'],
-                        'remark' => 'BOM出库:' . $pr['name'] . ' ×' . $copies . '份',
+                        'remark' => 'BOM出库:' . $pr['name'] . ' ' . $batchSuffix,
                         'source_type' => 'bom', 'source_id' => $pid,
                         'workspace_id' => $this->workspaceId,
                     ]);
@@ -686,7 +725,7 @@ final class BomManager
                         'platform_part_no' => $at['part_no'],
                         'change_type' => 'bom_out', 'qty_change' => $at['take'],
                         'qty_before' => $before, 'qty_after' => $before - $at['take'],
-                        'remark' => 'BOM出库(替代料):' . $pr['name'] . ' ×' . $copies . '份 替 ' . $pl['part_no'],
+                        'remark' => 'BOM出库(替代料):' . $pr['name'] . ' ' . $batchSuffix . ' 替 ' . $pl['part_no'],
                         'source_type' => 'bom', 'source_id' => $pid,
                         'workspace_id' => $this->workspaceId,
                     ]);
@@ -706,12 +745,13 @@ final class BomManager
                 syncPartStockCache($partId);
             }
             $this->db->prepare("INSERT INTO bom_exports (user_id,file_name,total_rows,matched,not_found,insufficient,total_qty) VALUES (?,?,?,?,?,?,?)")
-                     ->execute([$this->uid, 'BOM:' . $pr['name'] . '[' . $mode . '×' . $copies . ']', $stats['total_rows'], $stats['matched'], $stats['not_found'], $stats['insufficient'], $stats['total_qty']]);
-            traceLog($this->uid, 'bom_checkout', 'bom_project', $pid, 'BOM出库[' . $mode . '×' . $copies . ']:' . $pr['name'] . ' 行数' . $stats['matched'] . ' 总量:' . $stats['total_qty'] . ' 替代料:' . $stats['alt_qty']);
-            $message = 'BOM「' . $pr['name'] . '」成功出库 ' . $copies . ' 份：共扣减 ' . $stats['total_qty'] . ' 件 / ' . $stats['matched'] . ' 种物料'
+                     ->execute([$this->uid, 'BOM:' . $pr['name'] . '[' . $mode . ' ' . $batchSuffix . ']', $stats['total_rows'], $stats['matched'], $stats['not_found'], $stats['insufficient'], $stats['total_qty']]);
+            traceLog($this->uid, 'bom_checkout', 'bom_project', $pid, 'BOM出库[' . $mode . ' ' . $batchSuffix . ']:' . $pr['name'] . ' 行数' . $stats['matched'] . ' 总量:' . $stats['total_qty'] . ' 替代料:' . $stats['alt_qty']);
+            $message = 'BOM「' . $pr['name'] . '」成功出库 ' . $copies . ' 套' . ($lossTag !== '' ? '（' . $lossTag . '）' : '') . '：共扣减 ' . $stats['total_qty'] . ' 件 / ' . $stats['matched'] . ' 种物料'
+                     . ($skippedRows > 0 ? '，跳过 ' . $skippedRows . ' 项(实出为0)' : '')
                      . ($stats['alt_qty'] > 0 ? '（其中替代料 ' . $stats['alt_qty'] . ' 件）' : '')
                      . ($mode === 'partial' && $stats['insufficient'] > 0 ? '；' . $stats['insufficient'] . ' 行库存不足仅按可用量扣减' : '');
-            return ['ok' => true, 'stats' => $stats, 'message' => $message, 'project_name' => $pr['name'], 'copies' => $copies];
+            return ['ok' => true, 'stats' => $stats, 'message' => $message, 'project_name' => $pr['name'], 'copies' => $copies, 'loss_mode' => $lossMode, 'loss_value' => $lossValue];
         } catch (\Throwable $e) {
             $this->db->rollBack();
             throw $e;
