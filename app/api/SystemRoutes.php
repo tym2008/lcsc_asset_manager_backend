@@ -219,6 +219,7 @@ final class SystemRoutes
                 'darkness'         => max(0, min(14, (int)($printerArr['darkness'] ?? 6))),
                 'speed'            => max(0, min(4, (int)($printerArr['speed'] ?? 2))),
                 'gapType'          => $gapType,
+                'offsetX'          => max(-20.0, min(20.0, round((float)($printerArr['offsetX'] ?? 0), 2))),
                 'activeTemplateId' => mb_substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($printerArr['activeTemplateId'] ?? 'tpl_40x30')) ?? 'tpl_40x30', 0, 48),
                 'qtySource'        => $qtySource,
             ];
