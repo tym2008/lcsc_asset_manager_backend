@@ -277,8 +277,9 @@ final class SystemRoutes
 
         $itemFields = is_array($tpl['itemFields'] ?? null) ? $tpl['itemFields'] : [];
         return [
-            'id'           => $cleanId,
-            'name'         => $cleanStr($tpl['name'] ?? '自定义小票模板', 48, '自定义小票模板'),
+            'id'            => $cleanId,
+            'name'          => $cleanStr($tpl['name'] ?? '自定义小票模板', 48, '自定义小票模板'),
+            'layoutVersion' => max(1, (int)($tpl['layoutVersion'] ?? 2)),
             'widthMm'      => max(30.0, min(120.0, round((float)($tpl['widthMm'] ?? 50), 1))),
             'marginXMm'    => max(0.0, min(15.0, round((float)($tpl['marginXMm'] ?? 1.5), 1))),
             'paddingTopMm' => max(0.0, min(20.0, round((float)($tpl['paddingTopMm'] ?? 2.0), 1))),
@@ -294,7 +295,7 @@ final class SystemRoutes
             'showRemark'   => !empty($tpl['showRemark']),
             'showSummary'  => !empty($tpl['showSummary']),
             'showQr'       => !empty($tpl['showQr']),
-            'qrSizeMm'     => max(10.0, min(40.0, round((float)($tpl['qrSizeMm'] ?? 18.0), 1))),
+            'qrSizeMm'     => max(10.0, min(80.0, round((float)($tpl['qrSizeMm'] ?? 30.0), 1))),
             'itemFields'   => [
                 'model'       => array_key_exists('model', $itemFields) ? !empty($itemFields['model']) : true,
                 'productName' => array_key_exists('productName', $itemFields) ? !empty($itemFields['productName']) : true,
