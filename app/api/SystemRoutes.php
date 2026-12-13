@@ -304,6 +304,7 @@ final class SystemRoutes
                 'location'    => array_key_exists('location', $itemFields) ? !empty($itemFields['location']) : true,
                 'qty'         => array_key_exists('qty', $itemFields) ? !empty($itemFields['qty']) : true,
                 'stockAfter'  => array_key_exists('stockAfter', $itemFields) ? !empty($itemFields['stockAfter']) : true,
+                'remark'      => array_key_exists('remark', $itemFields) ? !empty($itemFields['remark']) : true,
             ],
         ];
     }
