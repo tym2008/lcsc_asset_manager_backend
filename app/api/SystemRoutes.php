@@ -181,9 +181,10 @@ final class SystemRoutes
                     ];
                 }
                 $cleanTemplates[] = [
-                    'id'          => mb_substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$tpl['id']) ?? '', 0, 48),
-                    'name'        => mb_substr(trim((string)($tpl['name'] ?? '自定义模板')), 0, 48),
-                    'widthMm'     => max(10, min(200, (float)($tpl['widthMm'] ?? 40))),
+                    'id'            => mb_substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$tpl['id']) ?? '', 0, 48),
+                    'name'          => mb_substr(trim((string)($tpl['name'] ?? '自定义模板')), 0, 48),
+                    'layoutVersion' => max(1, (int)($tpl['layoutVersion'] ?? 2)),
+                    'widthMm'       => max(10, min(200, (float)($tpl['widthMm'] ?? 40))),
                     'heightMm'    => max(10, min(200, (float)($tpl['heightMm'] ?? 30))),
                     'showBorder'  => !empty($tpl['showBorder']),
                     'showDivider' => !empty($tpl['showDivider']),
