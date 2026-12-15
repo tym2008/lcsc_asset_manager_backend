@@ -221,13 +221,9 @@ final class SystemRoutes
             $gapType = in_array($rawGapType, [0, 1, 2, 3, 4], true) ? $rawGapType : 3;
             $rawQtySource = (string)($printerArr['qtySource'] ?? 'op');
             $qtySource = in_array($rawQtySource, ['op', 'stock', 'both'], true) ? $rawQtySource : 'op';
-            $rawPuquMode = (string)($printerArr['puquMode'] ?? 'usb');
-            $puquMode = in_array($rawPuquMode, ['usb', 'bt_agent', 'ble'], true) ? $rawPuquMode : 'usb';
             $cleanPrinter = [
                 'brand'            => $brand,
                 'printerName'      => mb_substr(trim((string)($printerArr['printerName'] ?? '')), 0, 128),
-                'puquMode'         => $puquMode,
-                'puquPrinterName'  => mb_substr(trim((string)($printerArr['puquPrinterName'] ?? '')), 0, 128),
                 'dpi'              => $dpi,
                 'darkness'         => max(0, min(14, (int)($printerArr['darkness'] ?? 6))),
                 'speed'            => max(0, min(4, (int)($printerArr['speed'] ?? 2))),
@@ -362,13 +358,9 @@ final class SystemRoutes
             }
             $rawGapType = (int)($printerArr['gapType'] ?? 1);
             $gapType = in_array($rawGapType, [0, 1, 2, 3, 4], true) ? $rawGapType : 1;
-            $rawPuquMode = (string)($printerArr['puquMode'] ?? 'usb');
-            $puquMode = in_array($rawPuquMode, ['usb', 'bt_agent', 'ble'], true) ? $rawPuquMode : 'usb';
             $cleanPrinter = [
                 'brand'            => $brand,
                 'printerName'      => mb_substr(trim((string)($printerArr['printerName'] ?? '')), 0, 128),
-                'puquMode'         => $puquMode,
-                'puquPrinterName'  => mb_substr(trim((string)($printerArr['puquPrinterName'] ?? '')), 0, 128),
                 'dpi'              => $dpi,
                 'darkness'         => max(0, min(14, (int)($printerArr['darkness'] ?? 6))),
                 'speed'            => max(0, min(4, (int)($printerArr['speed'] ?? 2))),
