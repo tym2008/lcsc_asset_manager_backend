@@ -217,8 +217,8 @@ final class SystemRoutes
             $rawBrand = (string)($printerArr['brand'] ?? 'puqu');
             $brand = in_array($rawBrand, ['dtpweb', 'puqu', 'browser'], true) ? $rawBrand : 'puqu';
             $dpi = ((int)($printerArr['dpi'] ?? 203)) >= 300 ? 300 : 203;
-            $rawGapType = (int)($printerArr['gapType'] ?? 2);
-            $gapType = in_array($rawGapType, [0, 2, 3], true) ? $rawGapType : 2;
+            $rawGapType = (int)($printerArr['gapType'] ?? 3);
+            $gapType = in_array($rawGapType, [0, 1, 2, 3, 4], true) ? $rawGapType : 3;
             $rawQtySource = (string)($printerArr['qtySource'] ?? 'op');
             $qtySource = in_array($rawQtySource, ['op', 'stock', 'both'], true) ? $rawQtySource : 'op';
             $cleanPrinter = [
@@ -356,12 +356,15 @@ final class SystemRoutes
             if (!in_array($baud, $allowedBaud, true)) {
                 $baud = 9600;
             }
+            $rawGapType = (int)($printerArr['gapType'] ?? 1);
+            $gapType = in_array($rawGapType, [0, 1, 2, 3, 4], true) ? $rawGapType : 1;
             $cleanPrinter = [
                 'brand'            => $brand,
                 'printerName'      => mb_substr(trim((string)($printerArr['printerName'] ?? '')), 0, 128),
                 'dpi'              => $dpi,
                 'darkness'         => max(0, min(14, (int)($printerArr['darkness'] ?? 6))),
                 'speed'            => max(0, min(4, (int)($printerArr['speed'] ?? 2))),
+                'gapType'          => $gapType,
                 'offsetX'          => max(-20.0, min(20.0, round((float)($printerArr['offsetX'] ?? 0), 2))),
                 'feedBottomMm'     => max(0.0, min(50.0, round((float)($printerArr['feedBottomMm'] ?? 6.0), 1))),
                 'cutPaper'         => !empty($printerArr['cutPaper']),
