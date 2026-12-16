@@ -216,7 +216,8 @@ final class SystemRoutes
             }
             $rawBrand = (string)($printerArr['brand'] ?? 'puqu');
             $brand = in_array($rawBrand, ['dtpweb', 'puqu', 'browser'], true) ? $rawBrand : 'puqu';
-            $dpi = ((int)($printerArr['dpi'] ?? 203)) >= 300 ? 300 : 203;
+            $defaultDpi = $brand === 'puqu' ? 300 : 203;
+            $dpi = ((int)($printerArr['dpi'] ?? $defaultDpi)) >= 300 ? 300 : 203;
             $rawGapType = (int)($printerArr['gapType'] ?? 3);
             $gapType = in_array($rawGapType, [0, 1, 2, 3, 4], true) ? $rawGapType : 3;
             $rawQtySource = (string)($printerArr['qtySource'] ?? 'op');
@@ -351,7 +352,8 @@ final class SystemRoutes
             $allowedBrands = ['dtpweb', 'puqu', 'escpos_serial', 'escpos_usb', 'browser'];
             $rawBrand = (string)($printerArr['brand'] ?? 'dtpweb');
             $brand = in_array($rawBrand, $allowedBrands, true) ? $rawBrand : 'dtpweb';
-            $dpi = ((int)($printerArr['dpi'] ?? 203)) >= 300 ? 300 : 203;
+            $defaultDpi = $brand === 'puqu' ? 300 : 203;
+            $dpi = ((int)($printerArr['dpi'] ?? $defaultDpi)) >= 300 ? 300 : 203;
             $allowedBaud = [9600, 19200, 38400, 57600, 115200];
             $baud = (int)($printerArr['serialBaudRate'] ?? 9600);
             if (!in_array($baud, $allowedBaud, true)) {
