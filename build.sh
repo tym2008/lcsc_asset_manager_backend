@@ -9,7 +9,8 @@ usage() {
 用法: ./build.sh [命令]
 
 命令:
-  start | up        交互式配置端口/用户名/密码（不可逆哈希），构建并启动单容器后端（默认）
+  start | up        首次交互式配置并启动；若已存在配置与数据，默认提示无损升级（无需重填）
+  upgrade           直接使用现有 .env 配置与数据备份无损升级重建并重启后端（零交互）
   stop  | down      一键关闭并移除运行中的后端容器（保留持久化数据卷）
   restart           重启后端容器
   status            查看容器运行状态
@@ -62,7 +63,7 @@ case "$ACTION" in
         $COMPOSE_CMD logs -f --tail=100
         exit 0
         ;;
-    start|up)
+    start|up|upgrade)
         ;;
     *)
         echo "[ERROR] 未知命令: $ACTION" >&2
@@ -75,7 +76,7 @@ esac
 read_env_val() {
     local key="$1" file="$2"
     if [ -f "$file" ]; then
-        grep -E "^${key}=" "$file" | head -n1 | cut -d'=' -f2- | sed -e "s/^'//" -e "s/'$//" -e 's/^"//' -e 's/"$//' || true
+        grep -E "^${key}=" "$file" | head -n1 | cut -d'=' -f2- | tr -d '\r' | sed -e "s/^'//" -e "s/'$//" -e 's/^"//' -e 's/"$//' || true
     fi
 }
 
@@ -87,9 +88,23 @@ gen_secret() {
     fi
 }
 
+backup_sqlite_before_upgrade() {
+    local db_file="lcsc_data/data/lcsc.sqlite"
+    if [ -f "$db_file" ]; then
+        mkdir -p lcsc_data/backups
+        local ts
+        ts="$(date +%Y%m%d_%H%M%S)"
+        local bak="lcsc_data/backups/lcsc_upgrade_${ts}.sqlite"
+        if cp -p "$db_file" "$bak" 2>/dev/null; then
+            echo "[INFO] 升级前已自动备份数据库：$bak"
+        fi
+    fi
+}
+
 EXISTING_PORT="$(read_env_val LCSC_PORT .env)"
 EXISTING_BIND_IP="$(read_env_val LCSC_BIND_IP .env)"
 EXISTING_USER="$(read_env_val LCSC_ADMIN_USER .env)"
+EXISTING_PASS_HASH="$(read_env_val LCSC_ADMIN_PASS_HASH .env)"
 EXISTING_JWT="$(read_env_val LCSC_JWT_SECRET .env)"
 EXISTING_CORS="$(read_env_val CORS_ALLOW_ORIGINS .env)"
 EXISTING_TZ="$(read_env_val LCSC_TZ .env)"
@@ -103,6 +118,80 @@ BIND_IP="${EXISTING_BIND_IP:-0.0.0.0}"
 DEFAULT_USER="${EXISTING_USER:-admin}"
 APP_TZ="${EXISTING_TZ:-Asia/Shanghai}"
 EDITION="personal"
+
+HAS_EXISTING_STATE=0
+if [ -f ".env" ] && { [ -n "$EXISTING_PASS_HASH" ] || [ -f "lcsc_data/.installed" ] || [ -f "lcsc_data/data/lcsc.sqlite" ]; }; then
+    HAS_EXISTING_STATE=1
+fi
+
+LOSSLESS_UPGRADE=0
+if [ "$ACTION" = "upgrade" ]; then
+    if [ "$HAS_EXISTING_STATE" -eq 1 ]; then
+        LOSSLESS_UPGRADE=1
+    else
+        echo "[WARN] 未检测到完整的已有 .env 或持久化数据，将进入首次交互配置模式..."
+    fi
+elif [ "$HAS_EXISTING_STATE" -eq 1 ]; then
+    echo "=================================================="
+    echo "  检测到已有 LCSC 个人库存后端配置与数据："
+    echo "    端口: ${DEFAULT_PORT}  |  管理员: ${DEFAULT_USER}"
+    if [ -n "$EXISTING_PHP_IMAGE" ] || [ -n "$EXISTING_APK_MIRROR" ]; then
+        echo "    构建源: 已配置国内镜像源"
+    else
+        echo "    构建源: 官方默认源"
+    fi
+    echo "=================================================="
+    read -r -p "是否直接沿用原配置进行无损升级重建并启动（无需重填密码等参数）？[Y/n]: " INPUT_UPGRADE
+    INPUT_UPGRADE="${INPUT_UPGRADE:-Y}"
+    case "$INPUT_UPGRADE" in
+        y|Y|yes|YES)
+            LOSSLESS_UPGRADE=1
+            ;;
+        *)
+            LOSSLESS_UPGRADE=0
+            ;;
+    esac
+fi
+
+if [ "$LOSSLESS_UPGRADE" -eq 1 ]; then
+    HOST_PORT="${DEFAULT_PORT}"
+    ADMIN_USER="${DEFAULT_USER}"
+    export PHP_IMAGE="${EXISTING_PHP_IMAGE:-php:8.3-fpm-alpine}"
+    export COMPOSER_IMAGE="${EXISTING_COMPOSER_IMAGE:-composer:2}"
+    export APK_MIRROR="${EXISTING_APK_MIRROR}"
+    export COMPOSER_MIRROR="${EXISTING_COMPOSER_MIRROR}"
+
+    if [ -z "$EXISTING_JWT" ]; then
+        EXISTING_JWT="$(gen_secret)"
+        printf '\nLCSC_JWT_SECRET=%s\n' "$EXISTING_JWT" >> .env
+    fi
+
+    echo ""
+    echo "=================================================="
+    echo "  LCSC 个人库存后端 — 无损升级模式（沿用现有 .env 与数据）"
+    echo "=================================================="
+    backup_sqlite_before_upgrade
+    echo "[1/2] 正在重新构建单容器后端 Docker 镜像..."
+    $COMPOSE_CMD build \
+        --build-arg PHP_IMAGE="$PHP_IMAGE" \
+        --build-arg COMPOSER_IMAGE="$COMPOSER_IMAGE" \
+        --build-arg APK_MIRROR="$APK_MIRROR" \
+        --build-arg COMPOSER_MIRROR="$COMPOSER_MIRROR"
+
+    echo "[2/2] 正在无损重启后端容器（保留 SQLite 数据、配置、附件与会话）..."
+    $COMPOSE_CMD up -d --remove-orphans
+
+    echo ""
+    echo "=================================================="
+    echo "  无损升级与启动完成！"
+    echo "  数据库引擎：SQLite 3（/var/www/html/data/lcsc.sqlite）"
+    echo "  后端 API 地址：http://127.0.0.1:${HOST_PORT}"
+    echo "  健康检查接口：http://127.0.0.1:${HOST_PORT}/api.php?action=auth.ping"
+    echo "  管理员账号：${ADMIN_USER}（保留原密码与数据）"
+    echo "  常用命令：./build.sh upgrade | ./build.sh stop | ./build.sh logs"
+    echo "=================================================="
+    exit 0
+fi
 
 echo "=================================================="
 echo "  LCSC 个人库存后端 (SQLite 单容器) — 构建与启动"
@@ -143,9 +232,18 @@ check_pw_strength() {
     [ "$classes" -ge 3 ]
 }
 
+REUSE_EXISTING_HASH=0
 while true; do
-    read -r -s -p "请输入管理员密码（≥8位，含大小写/数字/特殊字符至少3类）: " ADMIN_PASS
+    if [ -n "$EXISTING_PASS_HASH" ]; then
+        read -r -s -p "请输入管理员密码（直接回车沿用原密码；修改需≥8位且含大小写/数字/符号至少3类）: " ADMIN_PASS
+    else
+        read -r -s -p "请输入管理员密码（≥8位，含大小写/数字/特殊字符至少3类）: " ADMIN_PASS
+    fi
     echo ""
+    if [ -z "$ADMIN_PASS" ] && [ -n "$EXISTING_PASS_HASH" ]; then
+        REUSE_EXISTING_HASH=1
+        break
+    fi
     if ! check_pw_strength "$ADMIN_PASS"; then
         echo "[WARN] 密码强度不足：请确保至少 8 位且包含大小写字母、数字、特殊字符中的至少 3 类。"
         continue
@@ -230,8 +328,12 @@ $COMPOSE_CMD build \
 
 # 7) 使用镜像内 PHP 计算与前端一致的两层不可逆哈希（PBKDF2-HMAC-SHA256 + bcrypt）
 #    明文密码通过 stdin 传入，不在命令行参数或磁盘明文留存
-echo "[2/4] 正在计算不可逆密码哈希（PBKDF2-HMAC-SHA256 + bcrypt）..."
-PASS_HASH="$(printf '%s\n%s' "$ADMIN_USER" "$ADMIN_PASS" | docker run --rm -i --entrypoint php lcsc-backend:local -r '
+if [ "$REUSE_EXISTING_HASH" -eq 1 ]; then
+    echo "[2/4] 保留已有管理员密码哈希..."
+    PASS_HASH="$EXISTING_PASS_HASH"
+else
+    echo "[2/4] 正在计算不可逆密码哈希（PBKDF2-HMAC-SHA256 + bcrypt）..."
+    PASS_HASH="$(printf '%s\n%s' "$ADMIN_USER" "$ADMIN_PASS" | docker run --rm -i --entrypoint php lcsc-backend:local -r '
 $in = stream_get_contents(STDIN);
 $pos = strpos($in, "\n");
 $user = substr($in, 0, $pos);
@@ -240,7 +342,10 @@ $salt = "lcsc-auth-v1:" . mb_strtolower(trim($user), "UTF-8");
 $digest = hash_pbkdf2("sha256", $pass, $salt, 50000, 64, false);
 echo password_hash($digest, PASSWORD_BCRYPT, ["cost" => 10]);
 ')"
-unset ADMIN_PASS
+    unset ADMIN_PASS
+fi
+
+backup_sqlite_before_upgrade
 
 if [[ ! "$PASS_HASH" =~ ^\$2[ayb]\$[0-9]{2}\$.{53}$ ]]; then
     echo "[ERROR] 密码哈希生成失败：$PASS_HASH" >&2
