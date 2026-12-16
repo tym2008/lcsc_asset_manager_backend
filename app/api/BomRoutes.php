@@ -248,6 +248,11 @@ final class BomRoutes
                 self::handleUnbindPart($db, $uid, $dataUid);
                 break;
 
+            case 'save_print_qty':
+                self::requireBomPerm();
+                self::handleSavePrintQty($db, $uid, $dataUid);
+                break;
+
             case 'rebuild_all_cost':
                 self::handleRebuildAllCost($db, $uid, $dataUid);
                 break;
@@ -786,6 +791,22 @@ final class BomRoutes
         if ($versionId <= 0) Response::error('参数无效');
         try {
             Response::ok($vs->getVersionChange($versionId));
+        } catch (\BomException $e) {
+            Response::error($e->getMessage(), $e->errCode);
+        }
+    }
+
+    /** POST bom.save_print_qty — 保存 BOM 默认套数与行级保留总数 */
+    private static function handleSavePrintQty(\PDO $db, int $uid, int $dataUid): void
+    {
+        $projectId = (int)($_POST['project_id'] ?? 0);
+        if ($projectId <= 0) {
+            Response::error('缺少 project_id');
+        }
+        $bom = new \BomManager($db, $uid, $dataUid);
+        try {
+            $res = $bom->savePrintQtyPlan($projectId, $_POST);
+            Response::ok($res, '套数与总数已保存');
         } catch (\BomException $e) {
             Response::error($e->getMessage(), $e->errCode);
         }

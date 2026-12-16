@@ -60,11 +60,15 @@ final class BomReadService
     public function getProjectHeader(int $projectId): ?array
     {
         try {
-            $stmt = $this->db->prepare("SELECT bp.id,bp.name,bp.description,bp.plat_id,bp.current_version_id,bp.version_managed,bp.start_version,bp.created_at,bp.updated_at
+            \App\Core\Schema\ensureColumn($this->db, 'bom_projects', 'default_copies', 'INTEGER NOT NULL DEFAULT 1');
+            $stmt = $this->db->prepare("SELECT bp.id,bp.name,bp.description,bp.plat_id,bp.current_version_id,bp.version_managed,bp.start_version,COALESCE(bp.default_copies,1) AS default_copies,bp.created_at,bp.updated_at
                 FROM bom_projects bp
                 WHERE bp.id=? AND bp.user_id=?");
             $stmt->execute([$projectId, $this->dataUid]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row) {
+                $row['default_copies'] = max(1, (int)($row['default_copies'] ?? 1));
+            }
             return $row ?: null;
         } catch (\Throwable $e) {
             error_log('BomReadService::getProjectHeader: ' . $e->getMessage());

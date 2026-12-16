@@ -55,13 +55,26 @@ final class BomManager
         return is_array($decoded) ? $decoded : [];
     }
 
+    private static bool $qtyColsEnsured = false;
+
+    /** 确保 BOM 套数与总数覆盖列存在（兼容已安装库免重新建库升级） */
+    private function ensureQtyColumns(): void
+    {
+        if (self::$qtyColsEnsured) return;
+        \App\Core\Schema\ensureColumn($this->db, 'bom_projects', 'default_copies', 'INTEGER NOT NULL DEFAULT 1');
+        \App\Core\Schema\ensureColumn($this->db, 'bom_items', 'total_qty_override', 'INTEGER DEFAULT NULL');
+        self::$qtyColsEnsured = true;
+    }
+
     /** 校验 BOM 项目归属并返回项目行 */
     public function loadOwnedProject(int $pid): array
     {
-        $stmt = $this->db->prepare("SELECT id,user_id,name,description,plat_id,profit_margin,current_version_id,version_managed,start_version,created_at,updated_at FROM bom_projects WHERE id=? AND user_id=? AND workspace_id=?");
+        $this->ensureQtyColumns();
+        $stmt = $this->db->prepare("SELECT id,user_id,name,description,plat_id,profit_margin,current_version_id,version_managed,start_version,COALESCE(default_copies,1) AS default_copies,created_at,updated_at FROM bom_projects WHERE id=? AND user_id=? AND workspace_id=?");
         $stmt->execute([$pid, $this->dataUid, $this->workspaceId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) throw new BomException('BOM 项目不存在或无权访问');
+        $row['default_copies'] = max(1, (int)($row['default_copies'] ?? 1));
         return $row;
     }
 
@@ -133,12 +146,54 @@ final class BomManager
         ], $list);
     }
 
-    /** 查询指定 BOM 项目的物料明细列表（支持状态筛选 + 分页 + 库存预校验） */
+    /** 保存 BOM 套数与行级保留总数 */
+    public function savePrintQtyPlan(int $projectId, array $post): array
+    {
+        $project = $this->loadOwnedProject($projectId);
+        $copies = isset($post['copies'])
+            ? max(1, min(9999, intval($post['copies'])))
+            : max(1, (int)($project['default_copies'] ?? 1));
+
+        if (isset($post['copies'])) {
+            $this->db->prepare("UPDATE bom_projects SET default_copies=?, updated_at=datetime('now','localtime') WHERE id=? AND workspace_id=?")
+                     ->execute([$copies, $projectId, $this->workspaceId]);
+        }
+
+        if (!empty($post['reset_overrides'])) {
+            $this->db->prepare("UPDATE bom_items SET total_qty_override=NULL WHERE project_id=? AND workspace_id=?")
+                     ->execute([$projectId, $this->workspaceId]);
+        }
+
+        $itemId = (int)($post['item_id'] ?? 0);
+        $savedTotal = null;
+        if ($itemId > 0 && array_key_exists('total_qty', $post)) {
+            $rawVal = $post['total_qty'];
+            if ($rawVal === null || trim((string)$rawVal) === '') {
+                $this->db->prepare("UPDATE bom_items SET total_qty_override=NULL WHERE id=? AND project_id=? AND workspace_id=?")
+                         ->execute([$itemId, $projectId, $this->workspaceId]);
+            } else {
+                $savedTotal = max(0, min(9999999, intval($rawVal)));
+                $this->db->prepare("UPDATE bom_items SET total_qty_override=? WHERE id=? AND project_id=? AND workspace_id=?")
+                         ->execute([$savedTotal, $itemId, $projectId, $this->workspaceId]);
+            }
+        }
+
+        return [
+            'project_id' => $projectId,
+            'copies'     => $copies,
+            'item_id'    => $itemId,
+            'total_qty'  => $savedTotal,
+        ];
+    }
+
+    /** 查询指定 BOM 项目的物料明细列表（支持状态筛选 + 分页 + all=1全量导出/打印 + 库存预校验） */
     public function listItems(int $projectId, array $params): array
     {
         $project = $this->loadOwnedProject($projectId);
+        $defaultCopies = max(1, (int)($project['default_copies'] ?? 1));
 
-        $filter = (string)($params['filter'] ?? '');
+        $fetchAll = !empty($params['all']) && (string)$params['all'] !== '0';
+        $filter = $fetchAll ? '' : (string)($params['filter'] ?? '');
         if (!in_array($filter, ['ok', 'insufficient', 'not_found', 'unbound'], true)) $filter = '';
 
         $perPage = intval($params['per_page'] ?? ($_COOKIE['per_page_bom'] ?? 25));
@@ -148,7 +203,7 @@ final class BomManager
         $versionId = $this->resolveVersionId($projectId, $params['version_id'] ?? null);
         $curVersion = $this->getVersion($versionId);
 
-        $is = $this->db->prepare("SELECT id,part_id,platform_part_no,customer_part_no,model,qty,sort_order,reference,remark,is_incomplete_part,pending_json FROM bom_items WHERE project_id=? AND workspace_id=? AND version_id=? ORDER BY sort_order, id");
+        $is = $this->db->prepare("SELECT id,part_id,platform_part_no,customer_part_no,model,qty,total_qty_override,sort_order,reference,remark,is_incomplete_part,pending_json FROM bom_items WHERE project_id=? AND workspace_id=? AND version_id=? ORDER BY sort_order, id");
         $is->execute([$projectId, $this->workspaceId, $versionId]);
         $rawItems = $is->fetchAll(PDO::FETCH_ASSOC);
 
@@ -161,6 +216,10 @@ final class BomManager
             $partNo = (string)$it['platform_part_no'];
             $model  = (string)$it['model'];
             $qty    = (int)$it['qty'];
+            $overrideRaw = $it['total_qty_override'] ?? null;
+            $hasOverride = $overrideRaw !== null && $overrideRaw !== '';
+            $it['total_qty_override'] = $hasOverride ? max(0, (int)$overrideRaw) : null;
+            $it['total_qty'] = $hasOverride ? max(0, (int)$overrideRaw) : ($qty * $defaultCopies);
 
             $isPendingRow = ((int)($it['is_incomplete_part'] ?? 0) === 1);
             $pending = $this->decodePendingJson($it['pending_json'] ?? null);
@@ -285,22 +344,30 @@ final class BomManager
         // 待补行置顶（单表，不做双区域）
         $items = $this->sortPendingFirst($items);
         $total = count($items);
-        $totalPage = max(1, (int)ceil($total / $perPage));
-        $page = min($page, $totalPage);
-        $offset = ($page - 1) * $perPage;
-        $pageItems = array_slice($items, $offset, $perPage);
+        if ($fetchAll) {
+            $totalPage = 1;
+            $page = 1;
+            $perPage = max(1, $total);
+            $pageItems = $items;
+        } else {
+            $totalPage = max(1, (int)ceil($total / $perPage));
+            $page = min($page, $totalPage);
+            $offset = ($page - 1) * $perPage;
+            $pageItems = array_slice($items, $offset, $perPage);
+        }
 
         return [
-            'items'       => $pageItems,
-            'total'       => $total,
-            'page'        => $page,
-            'per_page'    => $perPage,
-            'total_page'  => $totalPage,
-            'summary'     => $summary,
-            'project'     => $project,
-            'version_id'  => $versionId,
-            'version'     => $curVersion['version'] ?? '',
-            'readonly'    => $curVersion ? in_array($curVersion['status'], ['released', 'archived'], true) : false,
+            'items'          => $pageItems,
+            'total'          => $total,
+            'page'           => $page,
+            'per_page'       => $perPage,
+            'total_page'     => $totalPage,
+            'summary'        => $summary,
+            'project'        => $project,
+            'default_copies' => $defaultCopies,
+            'version_id'     => $versionId,
+            'version'        => $curVersion['version'] ?? '',
+            'readonly'       => $curVersion ? in_array($curVersion['status'], ['released', 'archived'], true) : false,
         ];
     }
 

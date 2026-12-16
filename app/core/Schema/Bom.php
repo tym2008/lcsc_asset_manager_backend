@@ -23,6 +23,7 @@ function schemaBom(\PDO $db): void
         created_at         DATETIME DEFAULT (datetime('now','localtime')),
         updated_at         DATETIME DEFAULT (datetime('now','localtime'))
     )");
+    ensureColumn($db, 'bom_projects', 'default_copies', 'INTEGER NOT NULL DEFAULT 1');
     ensureIndex($db, 'bom_projects', 'idx_bp_user', '(user_id)');
 
     $db->exec("CREATE TABLE IF NOT EXISTS bom_items (
@@ -42,6 +43,7 @@ function schemaBom(\PDO $db): void
         matched            INTEGER DEFAULT 0,
         sort_order         INTEGER DEFAULT 0
     )");
+    ensureColumn($db, 'bom_items', 'total_qty_override', 'INTEGER DEFAULT NULL');
     ensureIndex($db, 'bom_items', 'idx_bi_project', '(project_id)');
     ensureIndex($db, 'bom_items', 'idx_bi_version', '(version_id)');
 
